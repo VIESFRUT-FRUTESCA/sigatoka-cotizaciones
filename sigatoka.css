@@ -268,3 +268,7 @@ dialog p{line-height:1.55}
 @media (max-width:380px){.kpis{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media print{.space,.side,.tabbar,.mtop,.picker,.row,.steps{display:none!important}body{background:#fff;color:#000}.glass{background:none;box-shadow:none;border-color:#ccc}}
+
+.btn.ico.on{background:rgba(155,225,93,.18);border-color:var(--ok);color:var(--ok)}
+tr.fijo td{background:rgba(255,255,255,.025)}
+.cond .cd{display:block;margin-top:4px;color:var(--mut);font-size:11px}

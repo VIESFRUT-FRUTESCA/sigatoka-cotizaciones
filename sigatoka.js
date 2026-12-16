@@ -43,12 +43,12 @@ const EVDB=mkDB('evaluaciones-campo',1,d=>{d.createObjectStore('kv');d.createObj
 /* ================= valores de partida ================= */
 const ESTADOS={borrador:'Borrador',por_aprobar:'Por aprobar',devuelto:'Devuelto',aprobado:'Aprobado',excel:'Excel lleno',fumigado:'Fumigado'};
 const PASOS=['Recomendación','Precios','Aprobación','Cotización','Excel','Fumigado'];
-const pasoDe=c=>!c?0:c.estado==='fumigado'?6:c.estado==='excel'?5:c.estado==='aprobado'?4:c.estado==='por_aprobar'?2:(c.productos||[]).some(p=>Object.values((c.precios||{})[p.id]||{}).some(v=>v))?2:(c.productos||[]).length?1:0;
+const pasoDe=c=>!c?0:c.estado==='fumigado'?6:c.estado==='excel'?5:c.estado==='aprobado'?4:c.estado==='por_aprobar'?2:(c.productos||[]).some(p=>p.cat!=='aceite'&&Object.values((c.precios||{})[p.id]||{}).some(v=>v))?2:(c.productos||[]).length?1:0;
 const CATS={fungicida:'Fungicida',bioestimulante:'Bioestimulante',micro:'Microelemento',aceite:'Aceite agrícola',emulsificante:'Emulsificante',foliar:'Foliar'};
 const FUNG='/PRODUCCION E INVENTARIO/INVENTARIO/FUNGICIDAS';
 const SCFG0={
  proveedores:['ICAPAR','FERTISA','AGRIPAC','ECUAQUIMICA','DELMONT','FERPAC'],
- operacion:{avion:11.30,dron:17.00},
+ operacion:{avion:11.30,dron:17.00,aceite:8.20},
  planPath:FUNG+'/PLAN SIGATOKA VIESFRUT_2027 real_VA_28ciclos_v4.xlsx',
  cotPath:FUNG+'/Cotizaciones a Proveedores 2026.xlsx',
  respaldos:FUNG+'/ciclos-app/respaldos',
@@ -191,7 +191,7 @@ function calc(c){const P=c.productos||[],H=c.haciendas||[];
 
 /* condiciones de cada proveedor: días de crédito, descuento y beneficio. La recomendación compara el costo real:
    precio con descuento, traído a hoy con el costo del dinero (% mensual de Ajustes) por los días de crédito. */
-const condOf=(c,pv)=>Object.assign({plazo:0,desc:0,ben:''},(scfg.provCond||{})[pv],((c||{}).cond||{})[pv]);
+const condOf=(c,pv)=>({plazo:num(((scfg.provCond||{})[pv]||{}).plazo),desc:0,ben:String((((c||{}).cond||{})[pv]||{}).ben||'')});
 const tasa=()=>scfg.tasa==null?1.5:num(scfg.tasa);
 function costoReal(c,pid,pv,pr){const d=condOf(c,pv);return pr*(1-num(d.desc)/100)/(1+tasa()/100*num(d.plazo)/30)}
 function recomendar(c){const k=calc(c);const out={};
@@ -216,7 +216,15 @@ function blankCiclo(anio,ciclo){const last=Object.values(ciclos).filter(c=>!c.bo
  return{id:yy+'-'+pad(n),anio:yy,ciclo:n,fecha:today(),estado:'borrador',haciendas:scfg.haciendas.map(h=>({id:uid(),nombre:h.n,ciclo:'',hasTotal:0,hasDron:0,hasAvion:0,fecha:'',frec:''})),
   productos:[],proveedores:scfg.proveedores.slice(0,3),precios:{},ganador:{},sugerido:{},operacion:Object.assign({},scfg.operacion),saldos:{},presentacion:{},historial:[],creado:Date.now(),creadoPor:me&&me.nombre}}
 const log=(c,t)=>(c.historial=c.historial||[]).push({t:Date.now(),u:me?me.nombre:'',txt:t});
-const editable=c=>!!c&&can('compras')&&['borrador','devuelto','por_aprobar'].includes(c.estado);
+let editId=null;
+const editable=c=>!!c&&can('compras')&&(['borrador','devuelto','por_aprobar'].includes(c.estado)||editId===c.id);
+/* el aceite agrícola no se cotiza: lo pone A/A al valor del ciclo (arriba en Precios, por defecto el de Ajustes) */
+const AA='A/A';
+const esAceite=p=>p&&p.cat==='aceite';
+const precioAceite=c=>{const o=c.operacion||{};return num(o.aceite!=null?o.aceite:(scfg.operacion.aceite!=null?scfg.operacion.aceite:8.2))};
+function fijarAceite(c){if(!c||!editable(c))return false;let ch=false;c.operacion=c.operacion||Object.assign({},scfg.operacion);if(c.operacion.aceite==null){c.operacion.aceite=precioAceite(c);ch=true}
+ const pa=precioAceite(c);for(const p of c.productos||[]){if(!esAceite(p))continue;const g=(c.ganador=c.ganador||{})[p.id];if(g&&g!==AA&&editId===c.id)continue;
+  const pr=(c.precios=c.precios||{})[p.id]=c.precios[p.id]||{};if(pr[AA]!==pa){pr[AA]=pa;ch=true}if(g!==AA){c.ganador[p.id]=AA;ch=true}}return ch}
 function pickDefault(){const L=Object.values(ciclos).filter(c=>!c.borrado).sort(ordC);const p=can('aprobar')&&!can('compras')&&L.find(c=>c.estado==='por_aprobar');curId=(p||L[0]||{}).id||null}
 async function cambiarId(c,anio,ciclo){const nid=anio+'-'+pad(ciclo);if(nid===c.id)return true;if(ciclos[nid]&&!ciclos[nid].borrado){toast('El ciclo '+ciclo+' de '+anio+' ya existe',true);return false}
  const old=c.id;if(ciclos[old]&&ciclos[old].rev){await saveC(Object.assign({},ciclos[old],{borrado:true}))}else{delete ciclos[old];await DB.del('ciclos',old)}
@@ -249,13 +257,13 @@ function selector(){const L=Object.values(ciclos).filter(c=>!c.borrado);const c=
  const cs=L.filter(x=>x.anio===y).sort(ordC);
  return `<div class="picker glass"><label><span>Año</span><select id="selAnio">${years.map(a=>`<option ${a===y?'selected':''}>${a}</option>`).join('')||'<option>—</option>'}</select></label>
  <label class="grow"><span>Ciclo</span><select id="selCiclo">${cs.map(x=>`<option value="${esc(x.id)}" ${x.id===curId?'selected':''}>Ciclo ${x.ciclo} · ${esc(ESTADOS[x.estado])}${x.fecha?' · '+fdl(x.fecha):''}</option>`).join('')||'<option value="">Sin ciclos</option>'}</select></label>
- ${can('compras')&&c?'<button class="btn ghost bad ico" id="bBorrar" type="button" title="Eliminar este ciclo" aria-label="Eliminar este ciclo">🗑</button>':''}${can('compras')?'<button class="btn pri" id="bNuevo" type="button">+ Nuevo ciclo</button>':''}</div>`}
+ ${can('compras')&&c&&!['borrador','devuelto','por_aprobar'].includes(c.estado)?`<button class="btn ghost ico ${editId===c.id?'on':''}" id="bEditar" type="button" title="${editId===c.id?'Terminar de editar':'Editar este ciclo'}" aria-label="Editar este ciclo">${editId===c.id?'✓':'✏️'}</button>`:''}${can('compras')&&c?'<button class="btn ghost bad ico" id="bBorrar" type="button" title="Eliminar este ciclo" aria-label="Eliminar este ciclo">🗑</button>':''}${can('compras')?'<button class="btn pri" id="bNuevo" type="button">+ Nuevo ciclo</button>':''}</div>`}
 
 function steps(c){const p=pasoDe(c);return `<ol class="steps">${PASOS.map((t,i)=>`<li class="${i<p?'ok':i===p?'now':''}"><i>${i<p?'✓':i+1}</i><span>${t}</span></li>`).join('')}</ol>`}
 function headC(c){return `<div class="chead"><div><h1>Ciclo ${esc(c.ciclo)} <small>· ${esc(c.anio)}</small></h1><p class="sub">${c.fecha?'Aplicación desde '+fdl(c.fecha)+' · semana '+isoWeek(c.fecha):''}</p></div><span class="chip ${esc(c.estado)}">${esc(ESTADOS[c.estado])}</span></div>
  ${c.estado==='devuelto'&&c.notaGerencia?`<div class="msg bad"><b>Devuelto por gerencia:</b> ${esc(c.notaGerencia)}</div>`:''}${steps(c)}`}
 
-function render(){if(!me)return;view=(location.hash||(soloGer()?'#aprobar':'#inicio')).slice(1);if(!VIEWS.some(v=>v[0]===view&&canV(v[2],v[0])))view=soloGer()?'aprobar':'inicio';navUI();
+function render(){if(!me)return;{const c0=cur();if(c0&&fijarAceite(c0))saveC(c0)}view=(location.hash||(soloGer()?'#aprobar':'#inicio')).slice(1);if(!VIEWS.some(v=>v[0]===view&&canV(v[2],v[0])))view=soloGer()?'aprobar':'inicio';navUI();
  const c=cur();let h=busy?`<div class="busy glass"><span class="spin"></span>${esc(busy)}</div>`:'';
  if(view==='ajustes')h+=vAjustes();
  else{h+=selector();if(view==='inicio')h+=vInicio(c);else if(!c)h+=vVacio();else h+=headC(c)+({recomendacion:vRec,precios:vPrecios,aprobar:vAprobar,cotizacion:vCot,plan:vPlan}[view])(c)}
@@ -338,11 +346,12 @@ function vCant(c,k){const P=c.productos,av=P.filter(p=>p.avion),dr=P.filter(p=>p
 function vPrecios(c){const k=calc(c);const ed=editable(c);const dis=ed?'':'disabled';const PV=c.proveedores||[];
  if(!(c.productos||[]).length)return '<div class="msg">Primero cargue la recomendación.</div>';
  const low=pid=>{const v=PV.map(p=>k.price(pid,p)).filter(x=>x>0);return v.length>1?Math.min(...v):0};
- return `<section class="card glass"><div class="row wrap"><label class="sm">Vuelo avión $/ha<input id="opA" inputmode="decimal" value="${esc(c.operacion.avion)}" ${dis}></label><label class="sm">Vuelo dron $/ha<input id="opD" inputmode="decimal" value="${esc(c.operacion.dron)}" ${dis}></label></div></section>
- <section class="card glass"><h2>Comparativo por proveedor</h2><div class="scroll"><table class="tbl num"><thead><tr><th class="l" rowspan="2">Producto</th><th rowspan="2">Dosis</th><th rowspan="2">Cantidad</th>
- ${PV.map((p,i)=>`<th colspan="2" class="pvh"><input class="t pv" list="dlProv" data-pv="${i}" value="${esc(p)}" ${dis}>${(d=>`<span class="cond"><label>Crédito<input data-cond="${esc(p)}|plazo" inputmode="numeric" value="${num(d.plazo)||''}" placeholder="días" ${dis}></label><label>Desc. %<input data-cond="${esc(p)}|desc" inputmode="decimal" value="${num(d.desc)||''}" placeholder="0" ${dis}></label><label class="ben">Beneficio<input class="t" data-cond="${esc(p)}|ben" value="${esc(d.ben)}" placeholder="entrega, bonificación…" ${dis}></label></span>`)(condOf(c,p))}${ed?`<span class="row"><button class="btn xs ghost" data-leer="${i}" type="button">Leer proforma</button><button class="x" data-delpv="${i}" type="button" aria-label="Quitar proveedor">×</button></span>`:''}</th>`).join('')}<th rowspan="2">Diferencia</th></tr>
+ return `<section class="card glass"><div class="row wrap"><label class="sm">Vuelo avión $/ha<input id="opA" inputmode="decimal" value="${esc(c.operacion.avion)}" ${dis}></label><label class="sm">Vuelo dron $/ha<input id="opD" inputmode="decimal" value="${esc(c.operacion.dron)}" ${dis}></label><label class="sm">Aceite A/A $/GL<input id="opAc" inputmode="decimal" value="${esc(precioAceite(c))}" ${dis}></label></div></section>
+ <section class="card glass"><div class="row between wrap"><h2>Comparativo por proveedor</h2>${ed?`<div class="row wrap"><button class="btn pri sm" id="bProf" type="button">📄 Leer proforma</button><button class="btn ghost sm" id="bProfFoto" type="button">📷 Tomar foto</button></div>`:''}</div><p class="sub">Suba la proforma en Excel, PDF o imagen, o tómele una foto: la app reconoce el proveedor y pone los precios.</p><div class="scroll"><table class="tbl num"><thead><tr><th class="l" rowspan="2">Producto</th><th rowspan="2">Dosis</th><th rowspan="2">Cantidad</th>
+ ${PV.map((p,i)=>`<th colspan="2" class="pvh"><input class="t pv" list="dlProv" data-pv="${i}" value="${esc(p)}" ${dis}>${(d=>`<span class="cond"><label class="ben">Beneficio<input class="t" data-cond="${esc(p)}|ben" value="${esc(d.ben)}" placeholder="entrega, bonificación…" ${dis}></label><small class="cd">${num(d.plazo)?d.plazo+' días de crédito':'Contado'}</small></span>`)(condOf(c,p))}${ed?`<span class="row"><button class="btn xs ghost" data-leer="${i}" type="button">Leer proforma</button><button class="x" data-delpv="${i}" type="button" aria-label="Quitar proveedor">×</button></span>`:''}</th>`).join('')}<th rowspan="2">Diferencia</th></tr>
  <tr>${PV.map(()=>'<th>Precio</th><th>Total</th>').join('')}</tr></thead><tbody>
  ${c.productos.map(p=>{const lo=low(p.id);const vals=PV.map(pv=>k.price(p.id,pv)).filter(x=>x>0);const dif=vals.length>1?(Math.max(...vals)-Math.min(...vals))*k.tot[p.id].all:0;
+  if(esAceite(p))return `<tr class="fijo"><td class="l"><b>${esc(p.nombre)}</b><small>Aceite agrícola · ${AA}</small></td><td>${f2(num(p.dosis))}</td><td>${f2(k.tot[p.id].all)}</td><td colspan="${Math.max(1,PV.length*2)}" class="l"><span class="chip">${AA} · ${usd(precioAceite(c))} por galón (valor de arriba) · ${usd(precioAceite(c)*k.tot[p.id].all)}</span></td><td></td></tr>`;
   return `<tr><td class="l"><b>${esc(p.nombre)}</b><small>${esc(p.ing)}</small></td><td>${f2(num(p.dosis))}</td><td>${f2(k.tot[p.id].all)}</td>${PV.map(pv=>{const pr=k.price(p.id,pv);const s=(c.sugerido||{})[p.id]===pv;return `<td class="pr ${s?'sel':''} ${pr&&pr===lo?'low':''}" data-sug="${esc(p.id)}|${esc(pv)}"><input data-precio="${esc(p.id)}|${esc(pv)}" inputmode="decimal" value="${pr||''}" placeholder="$" ${dis}></td><td class="${pr&&pr===lo?'low':''}">${pr?usd(pr*k.tot[p.id].all):''}</td>`}).join('')}<td>${dif?usd(dif):''}</td></tr>`}).join('')}
  <tr class="tot"><td class="l">TOTAL CICLO</td><td></td><td></td>${PV.map(pv=>`<td></td><td>${usd(k.provTot[pv].t)}</td>`).join('')}<td></td></tr>
  <tr class="tot"><td class="l">COSTO POR HECTÁREA</td><td></td><td></td>${PV.map(pv=>`<td></td><td>${usd(k.has.tot?k.provTot[pv].t/k.has.tot:0)}</td>`).join('')}<td></td></tr></tbody></table></div>
@@ -353,17 +362,18 @@ function vPrecios(c){const k=calc(c);const ed=editable(c);const dis=ed?'':'disab
 const linkGer=()=>REDIR()+'#aprobar';
 const waLink=c=>'https://wa.me/?text='+encodeURIComponent(`Ciclo ${c.ciclo} de Sigatoka listo para aprobar. Entre aquí y elija los proveedores: ${linkGer()}`);
 
-function vAprobar(c){const k=calc(c);const PV=c.proveedores||[];const puede=can('aprobar')&&['por_aprobar','devuelto','borrador'].includes(c.estado);
+function vAprobar(c){const k=calc(c);const PV=c.proveedores||[];const puede=(can('aprobar')&&['por_aprobar','devuelto','borrador'].includes(c.estado))||(editId===c.id&&(can('aprobar')||can('compras')));
  const pend=Object.values(ciclos).filter(x=>!x.borrado&&x.estado==='por_aprobar'&&x.id!==c.id);
  let h=pend.length?`<div class="msg">También por aprobar: ${pend.map(x=>`<button class="btn xs ghost" data-abrir="${esc(x.id)}" type="button">Ciclo ${x.ciclo} · ${x.anio}</button>`).join(' ')}</div>`:'';
  if(!can('aprobar'))h+='<div class="msg">Aquí la gerencia elige y aprueba el proveedor de cada producto.</div>';
  if(!(c.productos||[]).length)return h+'<div class="msg">El ciclo no tiene productos todavía.</div>';
  const g=c.ganador||{};const ok=c.productos.every(p=>g[p.id]);let tot=0;for(const p of c.productos)tot+=k.winP(p.id)*k.tot[p.id].all;
  const R=recomendar(c);const rl=c.productos.filter(p=>R[p.id]);const igual=rl.every(p=>g[p.id]===R[p.id].pv);const ah=rl.reduce((a,p)=>a+R[p.id].ahorro,0);
- if(rl.length)h+=`<section class="card glass reco"><div class="rh"><span class="spark">★</span><div><h2>Recomendación de compra</h2><p class="sub">Compara precio, descuento y días de crédito (costo del dinero ${f1(tasa())}% mensual).${ah>1?` Frente a la opción más cara se ahorran <b>${usd0(ah)}</b>.`:''}</p></div></div>
+ if(rl.length)h+=`<section class="card glass reco"><div class="rh"><span class="spark">★</span><div><h2>Recomendación de compra</h2><p class="sub">Compara precio y días de crédito de cada proveedor (costo del dinero ${f1(tasa())}% mensual).${ah>1?` Frente a la opción más cara se ahorran <b>${usd0(ah)}</b>.`:''}</p></div></div>
   <ul class="rlist">${rl.map(p=>`<li><b>${esc(p.nombre)}</b><span class="pvb">${esc(R[p.id].pv)}</span><em>${esc(R[p.id].motivo)}</em></li>`).join('')}</ul>
   ${puede?`<div class="row end"><button class="btn ${igual?'ghost':'ok'}" id="bAplicarReco" type="button" ${igual?'disabled':''}>${igual?'✓ Elección igual a la recomendación':'Elegir lo recomendado'}</button></div>`:''}</section>`;
  h+=`<div class="pgrid">${c.productos.map(p=>{const vals=PV.map(pv=>k.price(p.id,pv)).filter(x=>x>0);const lo=vals.length?Math.min(...vals):0;
+  if(esAceite(p)&&g[p.id]===AA)return `<section class="pcard glass"><header><b>${esc(p.nombre)}</b><small>Aceite agrícola</small><span>${f2(k.tot[p.id].all)} ${esc(p.u)}</span></header><div class="opts"><div class="opt sel"><b>${AA}</b><span>${usd(k.winP(p.id))} c/u</span><em>${usd(k.winP(p.id)*k.tot[p.id].all)}</em><small class="cd">Valor del ciclo, no se cotiza</small></div></div></section>`;
   return `<section class="pcard glass"><header><b>${esc(p.nombre)}</b><small>${esc(p.ing)}</small><span>${f2(k.tot[p.id].all)} ${esc(p.u)}</span></header><div class="opts">
   ${PV.map(pv=>{const pr=k.price(p.id,pv);if(!pr)return '';const s=g[p.id]===pv;return `<button type="button" class="opt ${s?'sel':''}" data-gan="${esc(p.id)}|${esc(pv)}" ${puede?'':'disabled'}><b>${esc(pv)}</b><span>${usd(pr)} c/u</span><em>${usd(pr*k.tot[p.id].all)}</em>${(d=>[num(d.plazo)?d.plazo+' días crédito':'Contado',num(d.desc)?d.desc+'% desc.':'',d.ben].filter(Boolean).map(x=>`<small class="cd">${esc(x)}</small>`).join(''))(condOf(c,pv))}<span class="tags">${R[p.id]&&R[p.id].pv===pv?'<i class="tag r">★ Recomendado</i>':''}${pr===lo&&vals.length>1?'<i class="tag">Más barato</i>':''}${(c.sugerido||{})[p.id]===pv?'<i class="tag s">Sugerido</i>':''}</span></button>`}).join('')||'<span class="sub">Sin precios</span>'}</div></section>`}).join('')}</div>
  <div class="kpis"><div class="kpi"><small>Productos con lo elegido</small><b>${usd0(tot)}</b></div><div class="kpi acc"><small>Costo Sigatoka / ha</small><b>${usd(k.haSg)}</b></div><div class="kpi"><small>Costo del ciclo</small><b>${usd0(k.total)}</b></div></div>`;
@@ -411,17 +421,21 @@ function vPlan(c){const{out,warn}=filasPlan(c);const ok=['aprobado','excel','fum
  if((c.historial||[]).length)h+=`<section class="card glass"><h2>Historial del ciclo</h2><ul class="log">${c.historial.slice().reverse().map(x=>`<li><b>${fdt(x.t)}</b> · ${esc(x.u)} — ${esc(x.txt)}</li>`).join('')}</ul></section>`;
  return h}
 
-function vAjustes(){const us=cfg.users.filter(u=>u.act!==false).sort((a,b)=>String(a.nombre).localeCompare(b.nombre,'es'));
+function vAjustes(){const usAll=cfg.users.filter(u=>u.act!==false).sort((a,b)=>String(a.nombre).localeCompare(b.nombre,'es'));const us=usAll.filter(tienePerm);const otros=usAll.filter(u=>!tienePerm(u));
  return `<div class="chead"><div><h1>Ajustes</h1><p class="sub">Solo superusuarios.</p></div></div>
  <section class="card glass"><h2>Enlace para la gerencia</h2><p class="sub">Con el permiso «Gerencia» (y sin «Compras») solo ve Aprobación, Cotización e Inicio.</p>
   <div class="row wrap"><input readonly value="${esc(linkGer())}" class="grow" onclick="this.select()"><button class="btn ghost" id="bCopiaLink" type="button">Copiar</button><a class="btn pri" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Entre aquí para aprobar los proveedores de Sigatoka: '+linkGer())}">Enviar por WhatsApp</a></div></section>
  <section class="card glass"><div class="row between"><h2>Usuarios y permisos</h2><button class="btn pri sm" id="bNuevoUsr" type="button">+ Nuevo usuario</button></div><p class="sub">Usuarios que pueden entrar a Sigatoka Cotizaciones.</p><div class="scroll"><table class="tbl stack"><thead><tr><th class="l">Usuario</th>${PERMS.map(p=>`<th>${esc(p[1].split(':')[0])}</th>`).join('')}<th></th></tr></thead><tbody>
- ${us.map(u=>`<tr><td class="l"><b>${esc(u.nombre)}</b> <small>${esc(u.usuario)}${u.super?' · superusuario':''}</small></td>${PERMS.map(([k])=>`<td><input type="checkbox" data-perm="${esc(u.id)}|${k}" ${u.super||permOf(u)[k]?'checked':''} ${u.super?'disabled':''}></td>`).join('')}<td><button class="btn xs ghost" data-pwu="${esc(u.id)}" type="button">Contraseña</button></td></tr>`).join('')}</tbody></table></div></section>
+ ${us.map(u=>`<tr><td class="l"><b>${esc(u.nombre)}</b> <small>${esc(u.usuario)}${u.super?' · superusuario':''}</small></td>${PERMS.map(([k])=>`<td><input type="checkbox" data-perm="${esc(u.id)}|${k}" ${u.super||permOf(u)[k]?'checked':''} ${u.super?'disabled':''}></td>`).join('')}<td><span class="row"><button class="btn xs ghost" data-pwu="${esc(u.id)}" type="button">Contraseña</button>${!u.super&&u.id!==me.id?`<button class="btn xs ghost bad" data-quitu="${esc(u.id)}" type="button">Quitar</button>`:''}</span></td></tr>`).join('')}</tbody></table></div>
+ ${otros.length?`<div class="row wrap"><select id="aOtroUsr"><option value="">+ Dar acceso a un usuario que ya existe…</option>${otros.map(u=>`<option value="${esc(u.id)}">${esc(u.nombre)} (${esc(u.usuario)})</option>`).join('')}</select></div>`:''}</section>
  <section class="card glass"><h2>Dropbox de los Excel</h2>${planOn()?`<p>Conectado${scfg.plan.cuenta?' a <b>'+esc(scfg.plan.cuenta)+'</b>':''} · ${esc(fdl((scfg.plan.desde||'').slice(0,10)))} ${scfg.plan.por?'· por '+esc(scfg.plan.por):''}</p>`:'<p class="sub">Sin conectar.</p>'}
   <div class="row wrap"><label class="grow">App key (Dropbox, acceso completo)<input id="aPlanKey" value="${esc((scfg.plan&&scfg.plan.key)||PLAN_KEY)}" autocapitalize="none"></label><button class="btn pri" id="bPlanCon" type="button">${planOn()?'Reconectar':'Conectar'}</button></div>
   <label>Archivo PLAN SIGATOKA<input id="aPlan" value="${esc(scfg.planPath)}"></label><label>Archivo de cotizaciones<input id="aCot" value="${esc(scfg.cotPath)}"></label><label>Carpeta de respaldos<input id="aResp" value="${esc(scfg.respaldos)}"></label></section>
- <section class="card glass"><h2>Proveedores frecuentes</h2><textarea id="aProv" rows="3">${esc(scfg.proveedores.join(', '))}</textarea>
-  <div class="row wrap"><label class="sm">Vuelo avión $/ha<input id="aOpA" inputmode="decimal" value="${esc(scfg.operacion.avion)}"></label><label class="sm">Vuelo dron $/ha<input id="aOpD" inputmode="decimal" value="${esc(scfg.operacion.dron)}"></label><label class="sm">Costo del dinero % mensual<input id="aTasa" inputmode="decimal" value="${esc(tasa())}"></label></div></section>
+ <section class="card glass"><h2>Proveedores y plazo de crédito</h2><p class="sub">El plazo queda guardado y se usa en todas las cotizaciones.</p><div class="scroll"><table class="tbl"><thead><tr><th class="l">Proveedor</th><th>Días de crédito</th><th></th></tr></thead><tbody>
+  ${scfg.proveedores.map((pv,i)=>`<tr><td class="l"><input class="t" data-aprov="${i}" value="${esc(pv)}"></td><td><input data-aplazo="${esc(pv)}" inputmode="numeric" value="${num(((scfg.provCond||{})[pv]||{}).plazo)||''}" placeholder="contado"></td><td><button class="x" data-adelprov="${i}" type="button" aria-label="Quitar proveedor">×</button></td></tr>`).join('')}</tbody></table></div>
+  <div class="row"><button class="btn ghost sm" id="bAddProvA" type="button">+ Proveedor</button></div></section>
+ <section class="card glass"><h2>Valores por defecto de cada ciclo</h2>
+  <div class="row wrap"><label class="sm">Vuelo avión $/ha<input id="aOpA" inputmode="decimal" value="${esc(scfg.operacion.avion)}"></label><label class="sm">Vuelo dron $/ha<input id="aOpD" inputmode="decimal" value="${esc(scfg.operacion.dron)}"></label><label class="sm">Aceite A/A $/GL<input id="aOpAc" inputmode="decimal" value="${esc(scfg.operacion.aceite!=null?scfg.operacion.aceite:8.2)}"></label><label class="sm">Costo del dinero % mensual<input id="aTasa" inputmode="decimal" value="${esc(tasa())}"></label></div></section>
  <section class="card glass"><h2>Haciendas y pestañas del plan</h2><div class="scroll"><table class="tbl"><thead><tr><th class="l">Hacienda</th><th class="l">Empresa</th><th class="l">Pestaña avión</th><th class="l">Pestaña dron</th><th></th></tr></thead><tbody>
  ${scfg.haciendas.map((h,i)=>`<tr data-ch="${i}"><td class="l"><input class="t" data-f="n" value="${esc(h.n)}"></td><td class="l"><input class="t" data-f="emp" value="${esc(h.emp)}"></td><td class="l"><input class="t" data-f="avion" value="${esc(h.avion)}"></td><td class="l"><input class="t" data-f="dron" value="${esc(h.dron)}"></td><td><button class="x" data-delch="${i}" type="button" aria-label="Quitar">×</button></td></tr>`).join('')}</tbody></table></div>
  <button class="btn ghost sm" id="bAddCH" type="button">+ Hacienda</button></section>
@@ -498,14 +512,34 @@ async function aplicarLectura(r){let c=cur();if(!c||!editable(c))c=blankCiclo();
   else Object.assign(c,{anio,ciclo,id});Object.assign(c,{haciendas:H,productos:P,fecha});delete c.borrado}
  log(c,'Recomendación cargada');learn(c);await saveC(c);curId=c.id;location.hash='recomendacion';render()}
 
-async function leerProforma(file,i){const c=cur();const pv=c.proveedores[i];busy='Leyendo la proforma de '+pv+'…';render();
- try{let text='';if(/\.(xlsx|xls|csv)$/i.test(file.name)){await loadJs(LIB.xlsx);const wb=XLSX.read(await file.arrayBuffer());text=wb.SheetNames.map(n=>XLSX.utils.sheet_to_csv(wb.Sheets[n],{FS:' '})).join('\n')}
-  else{if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){const pdf=await pdfDoc(file);const pg=await pdf.getPage(1);const tc=await pg.getTextContent();text=tc.items.map(x=>x.str+(x.hasEOL?'\n':' ')).join('')}
-   if(text.replace(/\s/g,'').length<40)text=await leerFoto(await imgDe(file))}
-  let n=0;const lines=text.split(/\n/);for(const p of c.productos){const keys=[norm(p.nombre),norm(p.ing)].filter(x=>x&&x.length>3);
-   const l=lines.find(x=>keys.some(k=>norm(x).includes(k)));if(!l)continue;const nums=(l.match(/\d+(?:[.,]\d+)?/g)||[]).map(num).filter(v=>v>0&&v<1000);
-   const pr=nums.find(v=>/[.,]\d{2}\b/.test(String(v))||v%1)||nums[nums.length-1];if(pr){(c.precios[p.id]=c.precios[p.id]||{})[pv]=pr;n++}}
-  busy='';await saveC(c);render();toast(n?`${n} precio(s) leídos de ${pv}. Revíselos: toman el precio de la línea del producto.`:'No se encontraron los productos en la proforma. Escriba los precios.',!n)}
+/* ---- leer proforma: Excel, PDF, imagen o foto. Reconoce el proveedor y el precio unitario de cada producto ---- */
+async function textoDe(file){let text='';
+ if(/\.(xlsx|xls|csv)$/i.test(file.name)){await loadJs(LIB.xlsx);const wb=XLSX.read(await file.arrayBuffer());return wb.SheetNames.map(n=>XLSX.utils.sheet_to_csv(wb.Sheets[n],{FS:' '})).join('\n')}
+ if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){const pdf=await pdfDoc(file);for(let n=1;n<=Math.min(pdf.numPages,3);n++){const pg=await pdf.getPage(n);const tc=await pg.getTextContent();text+=tc.items.map(x=>x.str+(x.hasEOL?'\n':' ')).join('')+'\n'}}
+ if(text.replace(/\s/g,'').length<40)text=await leerFoto(await imgDe(file));return text}
+const toN=x=>/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(x)?+x.replace(/,/g,''):/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(x)?+x.replace(/\./g,'').replace(',','.'):+x.replace(',','.');
+const numsDe=l=>(l.match(/\d[\d.,]*\d|\d/g)||[]).map(toN).filter(v=>v>0&&v<1e6);
+function precioUnit(nums,qty){const okP=v=>v>=.3&&v<5000;
+ for(let i=0;i<nums.length;i++)for(let j=i+1;j<nums.length;j++){const t=nums[i]*nums[j];if(!(t>0))continue;if(!nums.some((b,k)=>k>j&&Math.abs(b-t)/t<.012))continue;
+  const near=v=>qty&&Math.abs(v-qty)/qty<.3;let u=near(nums[i])?nums[j]:near(nums[j])?nums[i]:nums[j];if(okP(u))return u}
+ const ok=nums.filter(okP);const dec=ok.filter(v=>v%1);return dec.length?dec[dec.length-1]:ok.length?ok[ok.length-1]:0}
+function provDe(text,c){const T=norm(text);const cand=[...new Set([...(c.proveedores||[]),...scfg.proveedores])];let best=null,bi=1e9;
+ for(const pv of cand){for(const k of [norm(pv),norm(pv).slice(0,6)]){if(k.length<4)continue;const i=T.indexOf(k);if(i>=0&&i<bi){bi=i;best=pv}}}return best}
+async function leerProforma(file,i){const c=cur();if(!c)return;busy='Leyendo la proforma…';render();
+ try{const text=await textoDe(file);let pv=i>=0?c.proveedores[i]:provDe(text,c);busy='';render();
+  if(!pv){const op=[...new Set([...(c.proveedores||[]),...scfg.proveedores])];
+   if(!(await ask(`<h3>¿De qué proveedor es la proforma?</h3><p class="sub">No se encontró el nombre en el documento.</p><label>Proveedor<input id="pfPv" list="pfL" autocapitalize="characters"><datalist id="pfL">${op.map(x=>`<option value="${esc(x)}">`).join('')}</datalist></label>`,'Continuar')))return;
+   pv=(($('#pfPv')||{}).value||'').trim().toUpperCase();if(!pv)return}
+  if(!c.proveedores.includes(pv)){const libre=c.proveedores.findIndex(x=>!c.productos.some(p=>num((c.precios[p.id]||{})[x])));if(libre>=0)renameProv(c,libre,pv);else c.proveedores.push(pv)}
+  const lines=text.split(/\n/).map(x=>x.trim()).filter(Boolean);const L=lines.map(norm);let n=0;const leidos=[];
+  for(const p of c.productos){if(esAceite(p))continue;const w=String(p.nombre||'').split(/\s+/).map(norm).filter(x=>x.length>=4);
+   const keys=[norm(p.nombre),w[0],norm(p.plan)].filter(x=>x&&x.length>=4);let li=L.findIndex(x=>keys.some(k=>x.includes(k)));
+   if(li<0&&norm(p.ing).length>5)li=L.findIndex(x=>x.includes(norm(p.ing)));if(li<0)continue;
+   let nums=numsDe(lines[li]);if(nums.filter(v=>v>=.3).length<2&&lines[li+1])nums=nums.concat(numsDe(lines[li+1]));
+   const pr=precioUnit(nums,calc(c).tot[p.id].all);if(pr){(c.precios[p.id]=c.precios[p.id]||{})[pv]=+pr.toFixed(4);n++;leidos.push(`${p.nombre}: ${usd(pr)}`)}}
+  log(c,`Proforma de ${pv} leída (${n} precio${n===1?'':'s'})`);await saveC(c);render();
+  if(n)await ask(`<h3>Proforma de ${esc(pv)}</h3><p>${leidos.map(esc).join('<br>')}</p><p class="sub">Revise los precios en la tabla: se pueden corregir a mano.</p>`,'Listo');
+  else toast(`No se encontraron los productos en la proforma de ${pv}. Escriba los precios.`,true)}
  catch(e){busy='';render();toast('No se pudo leer: '+e.message,true)}}
 function renameProv(c,i,nv){const old=c.proveedores[i];if(!nv||nv===old)return;c.proveedores[i]=nv;for(const pid in c.precios||{}){const o=c.precios[pid];if(old in o){o[nv]=o[old];delete o[old]}}for(const m of['ganador','sugerido'])for(const pid in c[m]||{})if(c[m][pid]===old)c[m][pid]=nv}
 
@@ -705,13 +739,21 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button,td.
  if(t.dataset.delp){c.productos=c.productos.filter(p=>p.id!==t.dataset.delp);await saveC(c);render();return}
  if(t.id==='bAddH'){c.haciendas.push({id:uid(),nombre:'',ciclo:'',hasTotal:0,hasDron:0,hasAvion:0,fecha:c.fecha,frec:''});await saveC(c);render();return}
  if(t.dataset.delh){c.haciendas=c.haciendas.filter(h=>h.id!==t.dataset.delh);await saveC(c);render();return}
+ if(t.id==='bAddProvA'){if(!(await ask('<h3>Nuevo proveedor</h3><label>Nombre<input id="nPv" autocapitalize="characters"></label>','Agregar')))return;const nv=(($('#nPv')||{}).value||'').trim().toUpperCase();if(nv&&!scfg.proveedores.includes(nv)){scfg.proveedores.push(nv);touchScfg();render()}return}
+ if(t.dataset.adelprov!==undefined){const i=+t.dataset.adelprov;if(!(await ask(`<p>¿Quitar a <b>${esc(scfg.proveedores[i])}</b> de la lista?</p>`,'Quitar','bad')))return;scfg.proveedores.splice(i,1);touchScfg();render();return}
+ if(t.dataset.quitu){const u=cfg.users.find(x=>x.id===t.dataset.quitu);if(!u)return;if(!(await ask(`<h3>Quitar a ${esc(u.nombre)}</h3><p>Ya no podrá entrar a Sigatoka Cotizaciones. Su historial en los ciclos se conserva y se le puede volver a dar acceso.</p>`,'Quitar','bad')))return;
+  scfg.permisos=scfg.permisos||{};scfg.permisos[u.id]={};touchScfg();toast(u.nombre+' ya no tiene acceso');render();return}
+ if(t.id==='bEditar'){if(editId===c.id){editId=null;toast('Edición terminada');render();return}
+  if(!(await ask(`<h3>Editar ciclo ${esc(c.ciclo)} · ${esc(c.anio)}</h3><p>Podrá cambiar haciendas, productos, dosis, precios y proveedores sin perder la aprobación. Los Excel ya llenados no cambian hasta que presione «Volver a llenar Excel».</p>`,'✏️ Editar')))return;
+  editId=c.id;log(c,'Edición abierta');await saveC(c);toast('Modo edición: cuando termine toque ✓');render();return}
  if(t.id==='bBorrar'){if(!(await ask(`<h3>Eliminar ciclo ${esc(c.ciclo)} · ${esc(c.anio)}</h3><p>Se borra con todos sus precios para todos los usuarios. Los Excel ya llenados no se tocan.</p>`,'Eliminar','bad')))return;c.borrado=true;await saveC(c);pickDefault();render();return}
  if(t.id==='bAddPv'){c.proveedores.push('PROVEEDOR '+(c.proveedores.length+1));await saveC(c);render();return}
  if(t.dataset.delpv){const i=+t.dataset.delpv,pv=c.proveedores[i];if(!(await ask(`<p>¿Quitar a <b>${esc(pv)}</b> y sus precios de este ciclo?</p>`,'Quitar','bad')))return;c.proveedores.splice(i,1);for(const pid in c.precios)delete c.precios[pid][pv];await saveC(c);render();return}
+ if(t.id==='bProf'||t.id==='bProfFoto'){const f=$(t.id==='bProf'?'#fProv':'#fProvCam');f.dataset.i='-1';f.value='';f.click();return}
  if(t.dataset.leer){const f=$('#fProv');f.dataset.i=t.dataset.leer;f.value='';f.click();return}
  if(t.matches('td.pr')&&editable(c)&&e.target.tagName!=='INPUT'){const[pid,pv]=t.dataset.sug.split('|');c.sugerido=c.sugerido||{};if(c.sugerido[pid]===pv)delete c.sugerido[pid];else c.sugerido[pid]=pv;await saveC(c);render();return}
  if(t.id==='bSugBarato'){const k=calc(c);c.sugerido={};for(const p of c.productos){let b=null;for(const pv of c.proveedores){const v=k.price(p.id,pv);if(v&&(b===null||v<k.price(p.id,b)))b=pv}if(b)c.sugerido[p.id]=b}await saveC(c);render();return}
- if(t.id==='bEnviarAprob'){const sinP=c.productos.filter(p=>!c.proveedores.some(pv=>num((c.precios[p.id]||{})[pv])));if(sinP.length&&!(await ask(`<p>Sin precios: <b>${esc(sinP.map(p=>p.nombre).join(', '))}</b>. ¿Enviar igual?</p>`,'Enviar')))return;
+ if(t.id==='bEnviarAprob'){const sinP=c.productos.filter(p=>!esAceite(p)&&!c.proveedores.some(pv=>num((c.precios[p.id]||{})[pv])));if(sinP.length&&!(await ask(`<p>Sin precios: <b>${esc(sinP.map(p=>p.nombre).join(', '))}</b>. ¿Enviar igual?</p>`,'Enviar')))return;
   c.estado='por_aprobar';c.ganador=Object.assign({},c.ganador||{},c.sugerido||{});c.notaGerencia='';log(c,'Enviado a gerencia');learn(c);await saveC(c);syncSoon(100);toast('Enviado. La gerencia lo ve en «Aprobación».');location.hash='aprobar';return}
  if(t.id==='bAplicarReco'){const R=recomendar(c);c.ganador=c.ganador||{};for(const pid in R)c.ganador[pid]=R[pid].pv;await saveC(c);render();toast('Elegido lo recomendado. Revise y apruebe.');return}
  if(t.id==='bNuevoUsr'){formUsuario();return}
@@ -736,11 +778,14 @@ document.addEventListener('change',async e=>{const t=e.target;const c=cur();cons
  if(t.id==='selAnio'){const L=Object.values(ciclos).filter(x=>!x.borrado&&x.anio===+val).sort(ordC);curId=L[0]?L[0].id:null;render();return}
  if(t.id==='selCiclo'){curId=val||null;render();return}
  if((t.id==='fRec'||t.id==='fRecCam')&&t.files[0]){leerRecomendacion(t.files[0]);t.value='';return}
- if(t.id==='fProv'&&t.files[0]){leerProforma(t.files[0],+t.dataset.i);t.value='';return}
+ if((t.id==='fProv'||t.id==='fProvCam')&&t.files[0]){leerProforma(t.files[0],t.dataset.i==null?-1:+t.dataset.i);t.value='';return}
  if(t.dataset.perm){const[uidv,k]=t.dataset.perm.split('|');scfg.permisos=scfg.permisos||{};(scfg.permisos[uidv]=scfg.permisos[uidv]||{})[k]=t.checked;touchScfg();return}
  if(t.id==='aProv'){scfg.proveedores=val.split(/[,\n]/).map(s=>s.trim().toUpperCase()).filter(Boolean);touchScfg();return}
+ if(t.id==='aOtroUsr'&&val){scfg.permisos=scfg.permisos||{};scfg.permisos[val]={ver:true};touchScfg();toast('Acceso dado: marque sus permisos');render();return}
  if(t.id==='aTasa'){scfg.tasa=num(val);touchScfg();return}
- if(t.id==='aOpA'||t.id==='aOpD'){scfg.operacion[t.id==='aOpA'?'avion':'dron']=num(val);touchScfg();return}
+ if(t.id==='aOpA'||t.id==='aOpD'||t.id==='aOpAc'){scfg.operacion[t.id==='aOpA'?'avion':t.id==='aOpD'?'dron':'aceite']=num(val);touchScfg();return}
+ if(t.dataset.aplazo!==undefined){const pv=t.dataset.aplazo;scfg.provCond=scfg.provCond||{};scfg.provCond[pv]=Object.assign({},scfg.provCond[pv],{plazo:num(val)});touchScfg();return}
+ if(t.dataset.aprov!==undefined){const i=+t.dataset.aprov,old=scfg.proveedores[i],nv=String(val).trim().toUpperCase();if(!nv||nv===old){render();return}scfg.proveedores[i]=nv;scfg.provCond=scfg.provCond||{};if(scfg.provCond[old]){scfg.provCond[nv]=scfg.provCond[old];delete scfg.provCond[old]}touchScfg();render();return}
  if(t.id==='aPlan'||t.id==='aCot'||t.id==='aResp'){scfg[{aPlan:'planPath',aCot:'cotPath',aResp:'respaldos'}[t.id]]=val.trim();touchScfg();return}
  if(t.closest('tr[data-ch]')){scfg.haciendas[+t.closest('tr').dataset.ch][t.dataset.f]=t.dataset.f==='n'?val.toUpperCase().trim():val.trim();touchScfg();return}
  if(!c)return;
@@ -753,9 +798,8 @@ document.addEventListener('change',async e=>{const t=e.target;const c=cur();cons
   await saveC(c);render();return}
  if(t.id==='cCiclo'||t.id==='cAnio'){const a=t.id==='cAnio'?num(val):c.anio,n=t.id==='cCiclo'?num(val):c.ciclo;if(!a||!n){render();return}if(!(await cambiarId(c,a,n)))render();else render();return}
  if(t.id==='cFecha'){c.fecha=val;for(const h of c.haciendas)if(!h.fecha)h.fecha=val;await saveC(c);render();return}
- if(t.id==='opA'||t.id==='opD'){c.operacion[t.id==='opA'?'avion':'dron']=num(val);await saveC(c);render();return}
- if(t.dataset.cond){const[pv,f]=t.dataset.cond.split('|');c.cond=c.cond||{};const o=c.cond[pv]=Object.assign({},c.cond[pv]);o[f]=f==='ben'?String(val).trim():num(val);
-  scfg.provCond=scfg.provCond||{};const dflt=scfg.provCond[pv]=Object.assign({},scfg.provCond[pv]);if(f!=='ben'){dflt[f]=o[f];touchScfg()}await saveC(c);render();return}
+ if(t.id==='opA'||t.id==='opD'||t.id==='opAc'){c.operacion[t.id==='opA'?'avion':t.id==='opD'?'dron':'aceite']=num(val);fijarAceite(c);await saveC(c);render();return}
+ if(t.dataset.cond){const[pv,f]=t.dataset.cond.split('|');c.cond=c.cond||{};const o=c.cond[pv]=Object.assign({},c.cond[pv]);if(f!=='ben')return;o.ben=String(val).trim();await saveC(c);render();return}
  if(t.dataset.precio){const[pid,pv]=t.dataset.precio.split('|');(c.precios[pid]=c.precios[pid]||{})[pv]=num(val);await saveC(c);render();return}
  if(t.dataset.pv!==undefined){renameProv(c,+t.dataset.pv,String(val).toUpperCase().trim());await saveC(c);render();return}
  if(t.dataset.saldo){const[pid,emp]=t.dataset.saldo.split('|');c.saldos=c.saldos||{};(c.saldos[pid]=c.saldos[pid]||{})[emp]=num(val);await saveC(c);render();return}
