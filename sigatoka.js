@@ -147,7 +147,7 @@ function netUI(msg){const pend=Object.values(ciclos).filter(c=>c.sync===0).lengt
 /* ================= Dropbox completo (solo para los Excel de FUNGICIDAS) =================
    La carpeta de la app no llega a FUNGICIDAS: se usa una segunda app de Dropbox con acceso completo, que un
    superusuario conecta una vez en Ajustes. La conexión queda en /sigatoka/config.json para todos los usuarios. */
-const PLAN_KEY='';
+const PLAN_KEY='vhgv6sp3wf49lky';
 const PLAN={tok:null,exp:0};
 const planOn=()=>!!(scfg.plan&&scfg.plan.refresh);
 const planTok=()=>tokFor(PLAN,scfg.plan.key||PLAN_KEY,scfg.plan.refresh);
@@ -407,11 +407,11 @@ function vCot(c){const k=calc(c);const P=c.productos||[];const g=c.ganador||{};
 function filasPlan(c){const out=[],warn=[];
  for(const h of c.haciendas||[]){const d=hacDef(h.nombre);if(!d){if(num(h.hasTotal))warn.push(`${h.nombre}: no está en Ajustes`);continue}
   for(const m of['avion','dron']){const area=num(m==='avion'?h.hasAvion:h.hasDron);if(!area)continue;const hoja=d[m];if(!hoja){warn.push(`${h.nombre}: ${area} ha en ${m} pero no hay pestaña de ${m} en Ajustes`);continue}
-   out.push({hoja,hacienda:d.n,modo:m==='avion'?'Avión':'Drone',area,fecha:h.fecha||c.fecha,ciclo:num(c.ciclo),productos:c.productos.filter(p=>p[m]&&num(p.dosis)).map(p=>({cat:p.cat,nombre:p.plan||p.nombre,dosis:num(p.dosis)}))})}}
+   out.push({hoja,hacienda:d.n,modo:m==='avion'?'Avión':'Drone',area,fecha:h.fecha||c.fecha,ciclo:num(c.ciclo),productos:c.productos.filter(p=>p[m]&&num(p.dosis)).map(p=>({pid:p.id,cat:p.cat,nombre:p.plan||p.nombre,dosis:num(p.dosis)}))})}}
  return{out,warn}}
 function vPlan(c){const{out,warn}=filasPlan(c);const ok=['aprobado','excel','fumigado'].includes(c.estado);const ex=c.excel;const fu=c.fumigado||{};const puedeF=['excel','fumigado'].includes(c.estado)&&can('compras');
  let h=`<section class="card glass excel">${escena('sm')}<div><h2>Llenar los Excel en Dropbox</h2>
- <p class="sub">«Llenar Excel» escribe el ciclo en cada pestaña de <b>${esc(scfg.planPath.split('/').pop())}</b> (días del ciclo, área y productos) y deja la fila en el color de programado; agrega la hoja <b>COT. CICLO (${esc(c.ciclo)})</b> en <b>${esc(scfg.cotPath.split('/').pop())}</b>. «Ya se fumigó» pone en negro la fila de cada hacienda fumigada, con la fecha real. Antes de cada cambio se guarda un respaldo.</p>
+ <p class="sub">«Llenar Excel» escribe el ciclo en cada pestaña de <b>${esc(scfg.planPath.split('/').pop())}</b> (días del ciclo, área y productos), pone el precio elegido de cada producto, del vuelo y del aceite en la hoja de precios del año, en la semana de aplicación (lo que usa el dashboard), y deja la fila en el color de programado; agrega la hoja <b>COT. CICLO (${esc(c.ciclo)})</b> en <b>${esc(scfg.cotPath.split('/').pop())}</b>. «Ya se fumigó» pone en negro la fila de cada hacienda fumigada, con la fecha real. Antes de cada cambio se guarda un respaldo.</p>
  ${!planOn()?`<div class="msg bad">Falta conectar el Dropbox de los Excel (Ajustes, superusuario).</div>`:''}
  <div class="row wrap">${ok&&can('compras')?`<button class="btn pri big" id="bLlenar" type="button" ${planOn()?'':'disabled'}>⚡ ${ex?'Volver a llenar Excel':'Llenar Excel'}</button>`:''}${puedeF?`<button class="btn ok big" id="bFumigo" type="button" ${planOn()?'':'disabled'}>✓ Ya se fumigó</button>`:''}${!ok?'<span class="chip">Se habilita cuando la gerencia aprueba</span>':''}</div></div></section>`;
  if(ex)h+=`<section class="card glass"><h2>Último llenado · ${fdt(ex.t)} · ${esc(ex.por||'')}</h2><ul class="log">${(ex.lineas||[]).map(l=>`<li class="${/^ERROR|^AVISO/.test(l)?'bad':''}">${esc(l)}</li>`).join('')}</ul></section>`;
@@ -576,6 +576,50 @@ function guardarS(X){const S=X.S;if(!S||!S.changed)return;let st=S.st;
  st=st.replace(/<fonts\b([^>]*)>[\s\S]*?<\/fonts>/,(m,a)=>`<fonts${a.replace(/\scount="\d+"/,'')} count="${S.fonts.length}">${S.fonts.join('')}</fonts>`);
  st=st.replace(/<cellXfs\b([^>]*)>[\s\S]*?<\/cellXfs>/,(m,a)=>`<cellXfs${a.replace(/\scount="\d+"/,'')} count="${S.xfs.length}">${S.xfs.join('')}</cellXfs>`);
  X.zip.file('xl/styles.xml',st,{createFolders:false})}
+/* ---- tabla de precios del PLAN (PRECIOS DE MATERIALES = 2026, PRECIOS MATERIALES <año>): el dashboard
+   (Power Query CONSOLIDADO) cruza cada pestaña por PRODUCTO + semana ISO + año con estas tablas. Aquí se escribe
+   el precio elegido en la semana de la aplicación y se usa el nombre exacto de la tabla en las pestañas. ---- */
+const xunesc=t=>t.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&amp;/g,'&');
+async function getSST(X){if(X.SST)return X.SST;const f=X.zip.file('xl/sharedStrings.xml');const t=f?await f.async('string'):'';
+ X.SST=(t.match(/<si>[\s\S]*?<\/si>/g)||[]).map(x=>xunesc(x.replace(/<rPh\b[\s\S]*?<\/rPh>/g,'').replace(/<[^>]+>/g,'')));return X.SST}
+const cTxt=(x,SST)=>{if(/\bt="s"/.test(x)){const v=cVal(x);return v==null?'':SST[+v]||''}if(/\bt="inlineStr"/.test(x))return xunesc(((x.match(/<t\b[^>]*>([\s\S]*?)<\/t>/)||[])[1])||'');return cVal(x)||''};
+const TIPO1={fungicida:'Control SGTK',bioestimulante:'Bioestimulante',micro:'Microelementos',foliar:'Microelementos',aceite:'Oil',emulsificante:'Coadyuvante',servicio:'SERVICIO DE FUMIGACIÓN'};
+const TIPO2={fungicida:'Fungicida',bioestimulante:'Biostim',micro:'Microelement',foliar:'Microelement',aceite:'Aceite Agrícola',emulsificante:'Emulsificante',servicio:'Servicio'};
+const shiftF=(f,dr,dc)=>f.replace(/(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\d(])/g,(m,a,col,b,row)=>(a?a+col:colL(colN(col)+dc))+(b?b+row:(+row+dr)));
+function expandShared(xml,si){const re=new RegExp(`<f\\b[^>]*\\bt="shared"[^>]*\\bref="[^"]*"[^>]*\\bsi="${si}"[^>]*>([^<]*)<\\/f>|<f\\b[^>]*\\bsi="${si}"[^>]*\\bt="shared"[^>]*\\bref="[^"]*"[^>]*>([^<]*)<\\/f>`);
+ let mref=null,mtxt='';xml.replace(/<c\b[^>]*?\br="([A-Z]+)(\d+)"[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g,(m,cl,rw)=>{if(!mref&&!/\/>$/.test(m)){const k=m.match(re);if(k){mref={c:colN(cl),r:+rw};mtxt=k[1]||k[2]||''}}return m});
+ if(!mref)return xml;
+ return xml.replace(/<c\b[^>]*?\br="([A-Z]+)(\d+)"[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g,(m,cl,rw)=>{if(/\/>$/.test(m))return m;const f=m.match(/<f\b([^>]*)(?:\/>|>([^<]*)<\/f>)/);if(!f||!/t="shared"/.test(f[1])||(f[1].match(/\bsi="(\d+)"/)||[])[1]!==String(si))return m;
+  return m.replace(f[0],`<f>${shiftF(mtxt,+rw-mref.r,colN(cl)-mref.c)}</f>`)})}
+async function tablaPrecios(X,anio){X.TP=X.TP||{};if(X.TP[anio])return X.TP[anio];const SST=await getSST(X);
+ const sh=X.sheets.find(x=>x.name===(+anio===2026?'PRECIOS DE MATERIALES':'PRECIOS MATERIALES '+anio))||X.sheets.find(x=>/^PRECIOS/i.test(x.name)&&x.name.includes(String(anio)));if(!sh)return X.TP[anio]=null;
+ const xml=await X.zip.file(sh.file).async('string');const rows=hojaRows(xml);const r1=rows.get(1);const wk={};if(r1)for(const z of celdas(r1.x)){const t=String(cTxt(z.x,SST)).trim();if(/^\d{1,2}$/.test(t)&&+t>=1&&+t<=53&&!wk[+t])wk[+t]=z.col}
+ const map={};let last=1;for(const[r,R]of rows){last=Math.max(last,r);if(r<2)continue;const a=celdas(R.x).find(z=>z.col===1);const n=a?String(cTxt(a.x,SST)):'';if(n.trim()&&!map[norm(n)])map[norm(n)]={r,name:n}}
+ let tfile=null;const rp=sh.file.replace(/worksheets\/([^/]+)$/,'worksheets/_rels/$1.rels');const rf=X.zip.file(rp);if(rf){const rx=await rf.async('string');const t=(rx.match(/Target="([^"]*tables\/[^"]+)"/)||[])[1];if(t)tfile=t.startsWith('/')?t.slice(1):'xl/'+t.replace(/^\.\.\//,'')}
+ return X.TP[anio]={sh,xml,wk,map,last,tfile,base:+anio!==2026&&wk[1]===6?5:0,nuevos:0,cambios:0}}
+function tpCelda(T,r,col,val){let rows=hojaRows(T.xml);let R=rows.get(r);if(!R)return 'sin fila '+r;
+ const z=celdas(R.x).find(q=>q.col===col);const f=z&&cF(z.x);if(f&&/t="shared"/.test(f.attr)&&/ref="/.test(f.attr)){const si=(f.attr.match(/si="(\d+)"/)||[])[1];T.xml=expandShared(T.xml,si);rows=hojaRows(T.xml);R=rows.get(r)}
+ const o=setCelda(R.x.replace(/\sspans="[^"]*"/,''),r,col,val);if(o.err)return o.err;T.xml=T.xml.slice(0,R.s)+o.x+T.xml.slice(R.e);T.cambios++;return ''}
+function tpNuevo(T,nombre,cat,precio){const r=T.last+1;T.last=r;const cells=[[1,nombre],[2,TIPO1[cat]||''],[3,TIPO2[cat]||''],[4,cat==='aceite'?'GL':cat==='servicio'?'HA':'LT']];if(T.base)cells.push([T.base,precio]);
+ const cx=cells.map(([col,v])=>typeof v==='number'?`<c r="${colL(col)}${r}"><v>${v}</v></c>`:`<c r="${colL(col)}${r}" t="inlineStr"><is><t xml:space="preserve">${xesc(v)}</t></is></c>`).join('');
+ T.xml=T.xml.replace(/<\/sheetData>/,()=>`<row r="${r}">${cx}</row></sheetData>`).replace(/<sheetData\/>/,()=>`<sheetData><row r="${r}">${cx}</row></sheetData>`);
+ T.xml=T.xml.replace(/<dimension ref="([A-Z]+)(\d+):([A-Z]+)(\d+)"/,(m,a,b,c2,d)=>`<dimension ref="${a}${b}:${c2}${Math.max(+d,r)}"`);T.map[norm(nombre)]={r,name:nombre};T.nuevos++;return r}
+async function cerrarTablas(X){for(const T of Object.values(X.TP||{})){if(!T||(!T.cambios&&!T.nuevos))continue;X.zip.file(T.sh.file,T.xml,{createFolders:false});
+ if(T.nuevos&&T.tfile&&X.zip.file(T.tfile)){let t=await X.zip.file(T.tfile).async('string');t=t.replace(/(<table\b[^>]*\bref="[A-Z]+\d+:[A-Z]+)(\d+)"/,(m,a,b)=>a+Math.max(+b,T.last)+'"').replace(/(<autoFilter\b[^>]*\bref="[A-Z]+\d+:[A-Z]+)(\d+)"/,(m,a,b)=>a+Math.max(+b,T.last)+'"');X.zip.file(T.tfile,t,{createFolders:false})}}}
+/* nombres exactos de la tabla para las pestañas + precio de la semana de cada aplicación */
+async function preciosPlan(X,c,filas,lineas){const k=calc(c);const hechos={};const nuevos=[];let n=0;
+ for(const f of filas){const anio=+String(f.fecha).slice(0,4),w=+isoWeek(f.fecha);const T=await tablaPrecios(X,anio);
+  if(!T){if(!hechos['x'+anio]){hechos['x'+anio]=1;lineas.push(`AVISO precios: no hay hoja de precios para ${anio}`)}continue}
+  const col=T.wk[w];if(!col){lineas.push(`AVISO precios: la hoja ${T.sh.name} no tiene la semana ${w}`);continue}
+  const items=f.productos.map(p=>{const pp=(c.productos||[]).find(x=>x.id===p.pid)||{};return{p,cat:p.cat,nombre:p.nombre,precio:esAceite(pp)?(k.winP(p.pid)||precioAceite(c)):k.winP(p.pid)}});
+  items.push({cat:'servicio',nombre:f.modo,precio:num((c.operacion||{})[f.modo==='Avión'?'avion':'dron'])});
+  for(const it of items){let e=T.map[norm(it.nombre)];
+   if(!e){if(!it.precio)continue;const nm=it.cat==='servicio'?it.nombre:String(it.nombre).toLowerCase().replace(/(^|\s)\S/g,x=>x.toUpperCase());if(T.map[norm(nm)])e=T.map[norm(nm)];else{tpNuevo(T,nm,it.cat,it.precio);e=T.map[norm(nm)];nuevos.push(nm+' ('+anio+')')}}
+   if(it.p)it.p.nombre=e.name;
+   const key=anio+'|'+w+'|'+e.r;if(hechos[key]||!it.precio)continue;hechos[key]=1;const err=tpCelda(T,e.r,col,+(+it.precio).toFixed(4));if(err)lineas.push(`AVISO precios ${e.name}: ${err}`);else n++}}
+ if(n)lineas.push(`Precios: ${n} precio(s) escritos en la semana de aplicación (${[...new Set(filas.map(f=>T0(f)))].join(', ')})`+(nuevos.length?` · productos nuevos en la tabla: ${[...new Set(nuevos)].join(', ')}`:''));
+ return n}
+const T0=f=>`sem ${isoWeek(f.fecha)}-${String(f.fecha).slice(0,4)}`;
 /* ---- una hoja: filas y celdas ---- */
 function hojaRows(xml){const rows=new Map();const re=/<row\b[^>]*\br="(\d+)"[^>]*?(?:\/>|>[\s\S]*?<\/row>)/g;let m;while((m=re.exec(xml)))rows.set(+m[1],{s:m.index,e:m.index+m[0].length,x:m[0]});return rows}
 function celdas(rowXml){const out=[];const re=/<c\b[^>]*?\br="([A-Z]+)\d+"[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g;let m;while((m=re.exec(rowXml)))out.push({col:colN(m[1]),x:m[0],i:m.index});return out}
@@ -608,9 +652,11 @@ function escribirFila(xml,f,lineas,S,opt){opt=opt||{};const modo=opt.modo||'prog
  return xml.slice(0,R.s)+rx+xml.slice(R.e)}
 async function llenarPlan(c,lineas){const{out,warn}=filasPlan(c);warn.forEach(w=>lineas.push('AVISO '+w));const path=scfg.planPath;
  for(let intento=0;intento<2;intento++){const X=await abrirXlsx(path);const S=await getS(X);const L=[];let n=0;const fu=c.fumigado||{};
-  for(const f of out){const sh=X.sheets.find(s=>s.name===f.hoja);if(!sh){L.push(`ERROR ${f.hoja}: no existe la pestaña`);continue}
+  const filas=out.map(f=>Object.assign({},f,{productos:f.productos.map(p=>Object.assign({},p))},fu[f.hoja]?{fecha:fu[f.hoja].fecha}:{}));
+  try{await preciosPlan(X,c,filas,L)}catch(e){L.push('AVISO precios: '+e.message)}
+  for(const f of filas){const sh=X.sheets.find(s=>s.name===f.hoja);if(!sh){L.push(`ERROR ${f.hoja}: no existe la pestaña`);continue}
    try{const xml=await X.zip.file(sh.file).async('string');X.zip.file(sh.file,escribirFila(xml,f,L,S,{modo:fu[f.hoja]?'hecho':'prog'}),{createFolders:false});n++}catch(e){L.push(`ERROR ${f.hoja}: ${e.message}`)}}
-  if(!n){lineas.push(...L);return 0}quitarCalcChain(X);
+  if(!n){lineas.push(...L);return 0}await cerrarTablas(X);quitarCalcChain(X);
   try{await respaldar(path);await cerrarXlsx(X,path);lineas.push(...L);return n}catch(e){if(e.status===409&&intento===0)continue;throw e}}}
 async function respaldar(path){const ts=new Date().toISOString().replace(/[-:]/g,'').slice(0,15);const nm=path.split('/').pop().replace(/\.xlsx$/i,'');
  try{await planRpc('files/copy_v2',{from_path:path,to_path:`${scfg.respaldos}/${nm} ${ts}.xlsx`,autorename:true})}catch(e){throw new Error('No se pudo guardar el respaldo: '+String(e.message).slice(0,120))}}
@@ -703,9 +749,10 @@ async function formUsuario(u){const nuevo=!u;const pm=u?permOf(u):{aprobar:true}
 /* ================= ya se fumigó: fila en negro con la fecha real ================= */
 async function marcarPlan(c,sel,lineas){const{out}=filasPlan(c);const path=scfg.planPath;
  for(let intento=0;intento<2;intento++){const X=await abrirXlsx(path);const S=await getS(X);const L=[];let n=0;
+  try{await preciosPlan(X,c,sel.map(s=>{const b=out.find(o=>o.hoja===s.hoja);return b&&Object.assign({},b,{fecha:s.fecha,productos:b.productos.map(p=>Object.assign({},p))})}).filter(Boolean),L)}catch(e){L.push('AVISO precios: '+e.message)}
   for(const s of sel){const base=out.find(o=>o.hoja===s.hoja);if(!base)continue;const f=Object.assign({},base,{fecha:s.fecha});const sh=X.sheets.find(x=>x.name===f.hoja);if(!sh){L.push(`ERROR ${f.hoja}: no existe la pestaña`);continue}
    try{const xml=await X.zip.file(sh.file).async('string');X.zip.file(sh.file,escribirFila(xml,f,L,S,{modo:'hecho',soloColor:true}),{createFolders:false});n++;s.ok=true}catch(e){L.push(`ERROR ${f.hoja}: ${e.message}`)}}
-  if(!n){lineas.push(...L);return 0}quitarCalcChain(X);
+  if(!n){lineas.push(...L);return 0}await cerrarTablas(X);quitarCalcChain(X);
   try{await respaldar(path);await cerrarXlsx(X,path);lineas.push(...L);return n}catch(e){if(e.status===409&&intento===0){sel.forEach(s=>delete s.ok);continue}throw e}}}
 async function yaFumigo(){const c=cur();if(!c||!planOn())return;const{out}=filasPlan(c);const fu=c.fumigado||{};
  const html=`<h3>Ya se fumigó · ciclo ${esc(c.ciclo)}</h3><p class="sub">Marque las haciendas fumigadas y corrija la fecha si fue otro día. Esas filas quedan en negro en el PLAN.</p>
