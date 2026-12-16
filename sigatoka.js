@@ -334,25 +334,35 @@ function vRec(c){const k=calc(c);const ed=editable(c);const dis=ed?'':'disabled'
   <td class="l"><input type="date" data-f="fecha" value="${esc(x.fecha)}" ${dis}></td><td>${esc(isoWeek(x.fecha))}</td><td><input data-f="frec" inputmode="numeric" value="${esc(x.frec)}" ${dis}></td><td>${ed?`<button class="x" data-delh="${esc(x.id)}" type="button" aria-label="Quitar">×</button>`:''}</td></tr>`).join('')}
  <tr class="tot"><td class="l">TOTAL</td><td></td><td>${f1(k.has.tot)}</td><td>${f1(k.has.dr)}</td><td>${f1(k.has.av)}</td><td colspan="4"></td></tr></tbody></table></div>
  ${ed?'<button class="btn ghost sm" id="bAddH" type="button">+ Hacienda</button>':''}</section>
- ${P.length?vCant(c,k):''}
+ ${P.length?vCant(c,k)+vSaldos(c,k):''}
  <div class="row end">${P.length?'<button class="btn ghost" id="bCorreo" type="button">✉ Mensaje para proveedores</button>':''}${ed&&P.length?'<a class="btn pri" href="#precios">Siguiente: precios →</a>':''}</div>`;
  return h}
 /* mensaje para pedir proformas: cantidades totales del ciclo (sin el aceite, que lo pone la A/A) */
-function textoCorreo(c){const k=calc(c);const L=(c.productos||[]).filter(p=>!esAceite(p)&&k.tot[p.id].all>0);
+const EMPS=()=>[...new Set(scfg.haciendas.map(x=>x.emp||'VIESFRUT'))];
+const saldoDe=(c,pid,e)=>num(((c.saldos||{})[pid]||{})[e]);
+const aPedir=(c,k,p,e)=>Math.max(0,Math.ceil(((k.tot[p.id].emp[e]||0)-saldoDe(c,p.id,e))*100-1e-6)/100);
+function vSaldos(c,k){const P=(c.productos||[]).filter(p=>!esAceite(p));const ed=can('compras');
+ const rows=P.flatMap(p=>EMPS().map(e=>{const nec=k.tot[p.id].emp[e]||0;if(!nec)return '';const sal=saldoDe(c,p.id,e);
+  return `<tr><td class="l"><b>${esc(p.nombre)}</b></td><td class="l">${esc(e)}</td><td>${f2(nec)} ${esc(p.u)}</td><td><input data-saldo="${esc(p.id)}|${esc(e)}" inputmode="decimal" value="${sal||''}" placeholder="0" ${ed?'':'disabled'}></td><td><b>${f2(aPedir(c,k,p,e))}</b> ${esc(p.u)}</td></tr>`})).join('');
+ return `<section class="card glass"><h2>Saldos en bodega y cantidades a pedir</h2><p class="sub">Ponga lo que hay en bodega de cada empresa: el mensaje a los proveedores pide solo lo que falta. El aceite no va, lo pone la A/A.</p><div class="scroll"><table class="tbl num stack"><thead><tr><th class="l">Producto</th><th class="l">Empresa</th><th>Necesidad</th><th>Saldo en bodega</th><th>A pedir</th></tr></thead><tbody>${rows}</tbody></table></div></section>`}
+/* mensaje para pedir proformas por razón social (Viesfrut: todas menos San Juan 2; Frutesca: San Juan 2), descontando los saldos de bodega */
+function textoCorreo(c){const k=calc(c);const P=(c.productos||[]).filter(p=>!esAceite(p));const NL=String.fromCharCode(10);
  const fs=(c.haciendas||[]).map(h=>h.fecha).filter(Boolean).sort();
+ const bloques=EMPS().map(e=>{const L=P.filter(p=>aPedir(c,k,p,e)>0);if(!L.length)return '';
+  const hs=(c.haciendas||[]).filter(h=>num(h.hasTotal)&&((hacDef(h.nombre)||{}).emp||'VIESFRUT')===e).map(h=>h.nombre);
+  return `FACTURAR A ${e}${hs.length?' ('+hs.join(', ')+')':''}:`+NL+L.map((p,i)=>`${i+1}. ${p.nombre}${p.ing?' ('+p.ing+')':''}: ${f2(aPedir(c,k,p,e))} ${p.u}`).join(NL)}).filter(Boolean);
  return `Estimados señores:
 
-Reciban un cordial saludo de Viesfrut. Por medio del presente les solicitamos su proforma para el ciclo ${c.ciclo} de control de Sigatoka${fs[0]?`, con aplicación desde el ${fdl(fs[0])}`:''}, con las siguientes cantidades:
+Reciban un cordial saludo. Por medio del presente les solicitamos su proforma para el ciclo ${c.ciclo} de control de Sigatoka${fs[0]?`, con aplicación desde el ${fdl(fs[0])}`:''}. Favor cotizar por separado para cada razón social, con las siguientes cantidades:
 
-${L.map((p,i)=>`${i+1}. ${p.nombre}${p.ing?' ('+p.ing+')':''}: ${f2(Math.ceil(k.tot[p.id].all*100)/100)} ${p.u}`).join(String.fromCharCode(10))}
+${bloques.length?bloques.join(NL+NL):'(no hay nada que pedir: los saldos en bodega cubren todo)'}
 
 Por favor indicar precio unitario, plazo de crédito, beneficios o bonificaciones y fecha de entrega.
 
 Quedamos atentos a su respuesta.
 
 Saludos cordiales,
-${(me&&me.nombre)||''}
-Viesfrut`}
+${(me&&me.nombre)||''}`}
 async function abrirCorreo(c){const t=textoCorreo(c);
  const ok=await ask(`<h3>Mensaje para proveedores</h3><p class="sub">Cópielo y péguelo en el correo a cada proveedor.</p><textarea id="tCorreo" rows="16" style="width:100%;font:inherit">${esc(t)}</textarea>`,'Copiar mensaje');
  if(!ok)return;const v=($('#tCorreo')||{}).value||t;try{await navigator.clipboard.writeText(v);toast('Mensaje copiado: péguelo en el correo')}catch(e){toast('No se pudo copiar: seleccione el texto y cópielo',true)}}
