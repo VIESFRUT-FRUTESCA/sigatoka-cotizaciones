@@ -272,3 +272,6 @@ dialog p{line-height:1.55}
 .btn.ico.on{background:rgba(155,225,93,.18);border-color:var(--ok);color:var(--ok)}
 tr.fijo td{background:rgba(255,255,255,.025)}
 .cond .cd{display:block;margin-top:4px;color:var(--mut);font-size:11px}
+
+/* A pedir: la cantidad sugerida se ve como valor normal */
+input[data-pedir]::placeholder{color:inherit;opacity:1}

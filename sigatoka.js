@@ -340,17 +340,20 @@ function vRec(c){const k=calc(c);const ed=editable(c);const dis=ed?'':'disabled'
 /* mensaje para pedir proformas: cantidades totales del ciclo (sin el aceite, que lo pone la A/A) */
 const EMPS=()=>[...new Set(scfg.haciendas.map(x=>x.emp||'VIESFRUT'))];
 const saldoDe=(c,pid,e)=>num(((c.saldos||{})[pid]||{})[e]);
-const aPedir=(c,k,p,e)=>Math.max(0,Math.ceil(((k.tot[p.id].emp[e]||0)-saldoDe(c,p.id,e))*100-1e-6)/100);
+const sugerido=(c,k,p,e)=>Math.max(0,Math.ceil((k.tot[p.id].emp[e]||0)-saldoDe(c,p.id,e)-1e-6));
+const pedidoManual=(c,pid,e)=>{const v=((c.pedir||{})[pid]||{})[e];return v===undefined||v===null||v===''?null:num(v)};
+const aPedir=(c,k,p,e)=>{const m=pedidoManual(c,p.id,e);return m===null?sugerido(c,k,p,e):Math.max(0,m)};
+const f0n=n=>(+n||0).toLocaleString('es-EC',{maximumFractionDigits:2});
 function vSaldos(c,k){const P=(c.productos||[]).filter(p=>!esAceite(p));const ed=can('compras');
  const rows=P.flatMap(p=>EMPS().map(e=>{const nec=k.tot[p.id].emp[e]||0;if(!nec)return '';const sal=saldoDe(c,p.id,e);
-  return `<tr><td class="l"><b>${esc(p.nombre)}</b></td><td class="l">${esc(e)}</td><td>${f2(nec)} ${esc(p.u)}</td><td><input data-saldo="${esc(p.id)}|${esc(e)}" inputmode="decimal" value="${sal||''}" placeholder="0" ${ed?'':'disabled'}></td><td><b>${f2(aPedir(c,k,p,e))}</b> ${esc(p.u)}</td></tr>`})).join('');
- return `<section class="card glass"><h2>Saldos en bodega y cantidades a pedir</h2><p class="sub">Ponga lo que hay en bodega de cada empresa: el mensaje a los proveedores pide solo lo que falta. El aceite no va, lo pone la A/A.</p><div class="scroll"><table class="tbl num stack"><thead><tr><th class="l">Producto</th><th class="l">Empresa</th><th>Necesidad</th><th>Saldo en bodega</th><th>A pedir</th></tr></thead><tbody>${rows}</tbody></table></div></section>`}
+  return `<tr><td class="l"><b>${esc(p.nombre)}</b></td><td class="l">${esc(e)}</td><td>${f2(nec)} ${esc(p.u)}</td><td><input data-saldo="${esc(p.id)}|${esc(e)}" inputmode="decimal" value="${sal||''}" placeholder="0" ${ed?'':'disabled'}></td><td><input data-pedir="${esc(p.id)}|${esc(e)}" inputmode="decimal" value="${pedidoManual(c,p.id,e)===null?'':pedidoManual(c,p.id,e)}" placeholder="${sugerido(c,k,p,e)}" style="font-weight:700" title="Cantidad sugerida: necesidad menos saldo, redondeada. Escriba otra si quiere dejar stock." ${ed?'':'disabled'}> ${esc(p.u)}${pedidoManual(c,p.id,e)!==null?`<div class="sub">sugerido ${f0n(sugerido(c,k,p,e))}</div>`:''}</td></tr>`})).join('');
+ return `<section class="card glass"><h2>Saldos en bodega y cantidades a pedir</h2><p class="sub">Ponga lo que hay en bodega de cada empresa: «A pedir» sale redondeado a entero; si quiere dejar stock, escriba otra cantidad (borre la casilla para volver a la sugerida). El aceite no va, lo pone la A/A.</p><div class="scroll"><table class="tbl num stack"><thead><tr><th class="l">Producto</th><th class="l">Empresa</th><th>Necesidad</th><th>Saldo en bodega</th><th>A pedir</th></tr></thead><tbody>${rows}</tbody></table></div></section>`}
 /* mensaje para pedir proformas por razón social (Viesfrut: todas menos San Juan 2; Frutesca: San Juan 2), descontando los saldos de bodega */
 function textoCorreo(c){const k=calc(c);const P=(c.productos||[]).filter(p=>!esAceite(p));const NL=String.fromCharCode(10);
  const fs=(c.haciendas||[]).map(h=>h.fecha).filter(Boolean).sort();
  const bloques=EMPS().map(e=>{const L=P.filter(p=>aPedir(c,k,p,e)>0);if(!L.length)return '';
   const hs=(c.haciendas||[]).filter(h=>num(h.hasTotal)&&((hacDef(h.nombre)||{}).emp||'VIESFRUT')===e).map(h=>h.nombre);
-  return `FACTURAR A ${e}${hs.length?' ('+hs.join(', ')+')':''}:`+NL+L.map((p,i)=>`${i+1}. ${p.nombre}${p.ing?' ('+p.ing+')':''}: ${f2(aPedir(c,k,p,e))} ${p.u}`).join(NL)}).filter(Boolean);
+  return `FACTURAR A ${e}${hs.length?' ('+hs.join(', ')+')':''}:`+NL+L.map((p,i)=>`${i+1}. ${p.nombre}${p.ing?' ('+p.ing+')':''}: ${f0n(aPedir(c,k,p,e))} ${p.u}`).join(NL)}).filter(Boolean);
  return `Estimados señores:
 
 Reciban un cordial saludo. Por medio del presente les solicitamos su proforma para el ciclo ${c.ciclo} de control de Sigatoka${fs[0]?`, con aplicación desde el ${fdl(fs[0])}`:''}. Favor cotizar por separado para cada razón social, con las siguientes cantidades:
@@ -440,7 +443,7 @@ function vCot(c){const k=calc(c);const P=c.productos||[];const g=c.ganador||{};
  </tbody></table></div></section>`;
  const emps=[...new Set(scfg.haciendas.map(x=>x.emp))];const ed=can('compras');
  h+=`<section class="card glass"><h2>Compras por empresa</h2><div class="scroll"><table class="tbl num stack"><thead><tr><th class="l">Producto</th><th class="l">Empresa</th><th class="l">Proveedor</th><th>Necesidad</th><th>Saldo en BC</th><th>Presentación</th><th>A comprar</th><th>Valor</th></tr></thead><tbody>
- ${P.flatMap(p=>emps.map(e=>{const nec=k.tot[p.id].emp[e]||0;if(!nec)return '';const sal=num(((c.saldos||{})[p.id]||{})[e]);const pres=num((c.presentacion||{})[p.id])||1;const cmp=Math.max(0,Math.ceil((nec-sal)/pres-1e-9)*pres);
+ ${P.flatMap(p=>emps.map(e=>{const nec=k.tot[p.id].emp[e]||0;if(!nec)return '';const sal=num(((c.saldos||{})[p.id]||{})[e]);const pres=num((c.presentacion||{})[p.id])||1;const cmp=Math.max(0,Math.ceil(aPedir(c,k,p,e)/pres-1e-9)*pres);
   return `<tr><td class="l"><b>${esc(p.nombre)}</b></td><td class="l">${esc(e)}</td><td class="l">${esc(g[p.id])}</td><td>${f2(nec)} ${esc(p.u)}</td><td><input data-saldo="${esc(p.id)}|${esc(e)}" inputmode="decimal" value="${sal||''}" ${ed?'':'disabled'}></td><td><input data-pres="${esc(p.id)}" inputmode="decimal" value="${num((c.presentacion||{})[p.id])||''}" placeholder="1" ${ed?'':'disabled'}></td><td><b>${f2(cmp)}</b></td><td>${usd(cmp*k.winP(p.id))}</td></tr>`})).join('')}</tbody></table></div></section>
  <div class="row end"><button class="btn ghost" id="bXlsx" type="button">Descargar cotización (Excel)</button>${c.estado==='aprobado'&&can('compras')?'<a class="btn pri" href="#plan">Llenar Excel →</a>':''}</div>`;
  return h}
@@ -730,7 +733,7 @@ function filasCot(c){const k=calc(c);const P=c.productos,g=c.ganador;const av=P.
  for(const p of P)R.push([p.nombre,p.ing||'',{v:num(p.dosis),s:'d'},{v:+k.tot[p.id].all.toFixed(2),s:'d'},...c.proveedores.flatMap(pv=>{const pr=k.price(p.id,pv);return[{v:pr||'',s:'m'},{v:pr?+(pr*k.tot[p.id].all).toFixed(2):'',s:'m'}]}),{v:g[p.id]||'',s:'b'}]);
  R.push([{v:'TOTAL CICLO',s:'tb'},{v:'',s:'tb'},{v:'',s:'tb'},{v:'',s:'tb'},...c.proveedores.flatMap(pv=>[{v:'',s:'tb'},{v:+k.provTot[pv].t.toFixed(2),s:'tm'}]),{v:'',s:'tb'}]);
  R.push([]);R.push([{v:'COMPRAS POR EMPRESA',s:'t'}]);R.push(['PRODUCTO','EMPRESA','PROVEEDOR','NECESIDAD','SALDO EN BC','A COMPRAR','VALOR USD'].map(v=>({v,s:'h'})));
- const emps=[...new Set(scfg.haciendas.map(x=>x.emp))];for(const p of P)for(const e of emps){const nec=k.tot[p.id].emp[e]||0;if(!nec)continue;const sal=num(((c.saldos||{})[p.id]||{})[e]);const pres=num((c.presentacion||{})[p.id])||1;const cmp=Math.max(0,Math.ceil((nec-sal)/pres-1e-9)*pres);R.push([p.nombre,e,g[p.id],{v:+nec.toFixed(2),s:'d'},{v:sal,s:'d'},{v:cmp,s:'d'},{v:+(cmp*k.winP(p.id)).toFixed(2),s:'m'}])}
+ const emps=[...new Set(scfg.haciendas.map(x=>x.emp))];for(const p of P)for(const e of emps){const nec=k.tot[p.id].emp[e]||0;if(!nec)continue;const sal=num(((c.saldos||{})[p.id]||{})[e]);const pres=num((c.presentacion||{})[p.id])||1;const cmp=Math.max(0,Math.ceil(aPedir(c,k,p,e)/pres-1e-9)*pres);R.push([p.nombre,e,g[p.id],{v:+nec.toFixed(2),s:'d'},{v:sal,s:'d'},{v:cmp,s:'d'},{v:+(cmp*k.winP(p.id)).toFixed(2),s:'m'}])}
  return R}
 function estilos(st){// agrega 7 estilos al libro y devuelve sus índices
  const cnt=(tag,x)=>+(x.match(new RegExp(`<${tag}\\b[^>]*count="(\\d+)"`))||[])[1]||0;
@@ -904,6 +907,7 @@ document.addEventListener('change',async e=>{const t=e.target;const c=cur();cons
  if(t.dataset.cond){const[pv,f]=t.dataset.cond.split('|');c.cond=c.cond||{};const o=c.cond[pv]=Object.assign({},c.cond[pv]);if(f!=='ben')return;o.ben=String(val).trim();await saveC(c);render();return}
  if(t.dataset.precio){const[pid,pv]=t.dataset.precio.split('|');(c.precios[pid]=c.precios[pid]||{})[pv]=num(val);await saveC(c);render();return}
  if(t.dataset.pv!==undefined){renameProv(c,+t.dataset.pv,String(val).toUpperCase().trim());await saveC(c);render();return}
+ if(t.dataset.pedir){const[pid,emp]=t.dataset.pedir.split('|');c.pedir=c.pedir||{};const o=(c.pedir[pid]=c.pedir[pid]||{});if(String(val).trim()==='')delete o[emp];else o[emp]=num(val);await saveC(c);render();return}
  if(t.dataset.saldo){const[pid,emp]=t.dataset.saldo.split('|');c.saldos=c.saldos||{};(c.saldos[pid]=c.saldos[pid]||{})[emp]=num(val);await saveC(c);render();return}
  if(t.dataset.pres){c.presentacion=c.presentacion||{};c.presentacion[t.dataset.pres]=num(val);await saveC(c);render();return}
 });
