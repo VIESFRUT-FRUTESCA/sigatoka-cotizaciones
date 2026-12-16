@@ -555,6 +555,7 @@ async function aplicarLectura(r){let c=cur();if(!c||!editable(c))c=blankCiclo();
 
 /* ---- leer proforma: Excel, PDF, imagen o foto. Reconoce el proveedor y el precio unitario de cada producto ---- */
 async function textoDe(file){let text='';
+ if(/\.txt$/i.test(file.name))return await file.text();
  if(/\.(xlsx|xls|csv)$/i.test(file.name)){await loadJs(LIB.xlsx);const wb=XLSX.read(await file.arrayBuffer());return wb.SheetNames.map(n=>XLSX.utils.sheet_to_csv(wb.Sheets[n],{FS:' '})).join('\n')}
  if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){const pdf=await pdfDoc(file);for(let n=1;n<=Math.min(pdf.numPages,3);n++){const pg=await pdf.getPage(n);const tc=await pg.getTextContent();text+=tc.items.map(x=>x.str+(x.hasEOL?'\n':' ')).join('')+'\n'}}
  if(text.replace(/\s/g,'').length<40)text=await leerFoto(await imgDe(file));return text}
@@ -586,7 +587,7 @@ async function leerProforma(file,i,pvHint){const c=cur();if(!c)return;busy='Leye
   for(const p of c.productos){if(esAceite(p))continue;const w=String(p.nombre||'').split(/\s+/).map(norm).filter(x=>x.length>=4);
    const keys=[norm(p.nombre),w[0],norm(p.plan)].filter(x=>x&&x.length>=4);let li=L.findIndex(x=>keys.some(k=>x.includes(k)));
    if(li<0&&norm(p.ing).length>5)li=L.findIndex(x=>x.includes(norm(p.ing)));if(li<0)continue;
-   let nums=numsDe(lines[li]);if(nums.filter(v=>v>=.3).length<2&&lines[li+1])nums=nums.concat(numsDe(lines[li+1]));
+   let nums=numsDe(lines[li]);if(nums.filter(v=>v>=.3).length<2){const k=lines.slice(li+1,li+5).findIndex(x=>/PRECIO|\$|P\.?\s?UNIT/i.test(x));if(k>=0)nums=nums.concat(numsDe(lines[li+1+k]));else if(lines[li+1])nums=nums.concat(numsDe(lines[li+1]))}
    const pr=precioUnit(nums,calc(c).tot[p.id].all);if(pr){(c.precios[p.id]=c.precios[p.id]||{})[pv]=+pr.toFixed(4);n++;leidos.push(`${p.nombre}: ${usd(pr)}`)}}
   log(c,`Proforma de ${pv} leída (${n} precio${n===1?'':'s'})`);await saveC(c);render();
   if(n)await ask(`<h3>Proforma de ${esc(pv)}</h3><p>${leidos.map(esc).join('<br>')}</p><p class="sub">Revise los precios en la tabla: se pueden corregir a mano.</p>`,'Listo');
