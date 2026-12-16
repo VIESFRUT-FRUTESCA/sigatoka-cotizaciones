@@ -363,8 +363,20 @@ Quedamos atentos a su respuesta.
 
 Saludos cordiales,
 ${(me&&me.nombre)||''}`}
-async function abrirCorreo(c){const t=textoCorreo(c);
- const ok=await ask(`<h3>Mensaje para proveedores</h3><p class="sub">Cópielo y péguelo en el correo a cada proveedor.</p><textarea id="tCorreo" rows="16" style="width:100%;font:inherit">${esc(t)}</textarea>`,'Copiar mensaje');
+const mailDe=pv=>String(((scfg.provCond||{})[pv]||{}).email||'').split(',').map(x=>x.trim()).filter(x=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
+async function abrirCorreo(c){const t=textoCorreo(c);const asunto=`Solicitud de proforma · Ciclo ${c.ciclo} Sigatoka`;
+ const PV=scfg.proveedores.filter(pv=>mailDe(pv).length);const sin=scfg.proveedores.filter(pv=>!mailDe(pv).length);
+ const pr=ask(`<h3>Mensaje para proveedores</h3><p class="sub">Revíselo; puede corregir el texto aquí.</p><label>Asunto<input id="tAsunto" value="${esc(asunto)}"></label><textarea id="tCorreo" rows="14" style="width:100%;font:inherit">${esc(t)}</textarea>
+  ${PV.length?`<p class="sub">Enviar a (cada uno en copia oculta, no ven los correos de los demás):</p><div class="fumlist">${PV.map(pv=>`<label class="fum"><input type="checkbox" data-mpv="${esc(pv)}" checked> ${esc(pv)} <small>${esc(mailDe(pv).join(', '))}</small></label>`).join('')}</div>
+  <div class="row wrap"><button class="btn pri" id="bMailHot" type="button">✉ Enviar por Hotmail / Outlook</button><button class="btn ghost" id="bMailApp" type="button">📱 Abrir en la app de correo</button></div>`:''}
+  ${sin.length?`<p class="sub">${PV.length?'Sin correo':'Ningún proveedor tiene correo todavía'}: ${esc(sin.join(', '))}. Póngalo en Ajustes › Proveedores.</p>`:''}`,'Copiar mensaje','ghost');
+ const datos=()=>{const v=($('#tCorreo')||{}).value||t;const asu=($('#tAsunto')||{}).value||asunto;const to=[...document.querySelectorAll('[data-mpv]')].filter(x=>x.checked).flatMap(x=>mailDe(x.dataset.mpv));return{v,asu,to}};
+ const enviar=async modo=>{const{v,asu,to}=datos();if(!to.length)return toast('Marque al menos un proveedor',true);
+  const q=k=>encodeURIComponent(k);
+  const url=modo==='hot'?`https://outlook.live.com/mail/0/deeplink/compose?bcc=${q(to.join(';'))}&subject=${q(asu)}&body=${q(v)}`:`mailto:?bcc=${q(to.join(','))}&subject=${q(asu)}&body=${q(v)}`;
+  window.open(url,modo==='hot'?'_blank':'_self');log(c,'Pedido de proformas a '+[...document.querySelectorAll('[data-mpv]')].filter(x=>x.checked).map(x=>x.dataset.mpv).join(', '));await saveC(c);$('#dlgNo').click();toast('Se abrió el correo: revise y presione Enviar')};
+ const h=$('#bMailHot'),m=$('#bMailApp');if(h)h.onclick=e=>{e.stopPropagation();enviar('hot')};if(m)m.onclick=e=>{e.stopPropagation();enviar('app')};
+ const ok=await pr;
  if(!ok)return;const v=($('#tCorreo')||{}).value||t;try{await navigator.clipboard.writeText(v);toast('Mensaje copiado: péguelo en el correo')}catch(e){toast('No se pudo copiar: seleccione el texto y cópielo',true)}}
 function vCant(c,k){const P=c.productos,av=P.filter(p=>p.avion),dr=P.filter(p=>p.dron);
  return `<section class="card glass"><h2>Cantidades por hacienda</h2><div class="scroll"><table class="tbl num"><thead><tr><th class="l" rowspan="2">Hacienda</th>${av.length?`<th class="av" colspan="${av.length}">Aplicación con avión</th>`:''}${dr.length?`<th class="dr" colspan="${dr.length}">Aplicación con dron</th>`:''}</tr>
@@ -460,8 +472,8 @@ function vAjustes(){const usAll=cfg.users.filter(u=>u.act!==false).sort((a,b)=>S
  <section class="card glass"><h2>Dropbox de los Excel</h2>${planOn()?`<p>Conectado${scfg.plan.cuenta?' a <b>'+esc(scfg.plan.cuenta)+'</b>':''} · ${esc(fdl((scfg.plan.desde||'').slice(0,10)))} ${scfg.plan.por?'· por '+esc(scfg.plan.por):''}</p>`:'<p class="sub">Sin conectar.</p>'}
   <div class="row wrap"><label class="grow">App key (Dropbox, acceso completo)<input id="aPlanKey" value="${esc((scfg.plan&&scfg.plan.key)||PLAN_KEY)}" autocapitalize="none"></label><button class="btn pri" id="bPlanCon" type="button">${planOn()?'Reconectar':'Conectar'}</button></div>
   <label>Archivo PLAN SIGATOKA<input id="aPlan" value="${esc(scfg.planPath)}"></label><label>Archivo de cotizaciones<input id="aCot" value="${esc(scfg.cotPath)}"></label><label>Carpeta de respaldos<input id="aResp" value="${esc(scfg.respaldos)}"></label></section>
- <section class="card glass"><h2>Proveedores y plazo de crédito</h2><p class="sub">El plazo queda guardado y se usa en todas las cotizaciones.</p><div class="scroll"><table class="tbl"><thead><tr><th class="l">Proveedor</th><th>Días de crédito</th><th></th></tr></thead><tbody>
-  ${scfg.proveedores.map((pv,i)=>`<tr><td class="l"><input class="t" data-aprov="${i}" value="${esc(pv)}"></td><td><input data-aplazo="${esc(pv)}" inputmode="numeric" value="${num(((scfg.provCond||{})[pv]||{}).plazo)||''}" placeholder="contado"></td><td><button class="x" data-adelprov="${i}" type="button" aria-label="Quitar proveedor">×</button></td></tr>`).join('')}</tbody></table></div>
+ <section class="card glass"><h2>Proveedores, plazo y correo</h2><p class="sub">El plazo queda guardado y se usa en todas las cotizaciones. El correo se usa en «Mensaje para proveedores» (puede poner varios separados por coma).</p><div class="scroll"><table class="tbl"><thead><tr><th class="l">Proveedor</th><th>Días de crédito</th><th class="l">Correo</th><th></th></tr></thead><tbody>
+  ${scfg.proveedores.map((pv,i)=>`<tr><td class="l"><input class="t" data-aprov="${i}" value="${esc(pv)}"></td><td><input data-aplazo="${esc(pv)}" inputmode="numeric" value="${num(((scfg.provCond||{})[pv]||{}).plazo)||''}" placeholder="contado"></td><td class="l"><input class="t" type="email" multiple data-amail="${esc(pv)}" value="${esc(((scfg.provCond||{})[pv]||{}).email||'')}" placeholder="ventas@proveedor.com" autocapitalize="none"></td><td><button class="x" data-adelprov="${i}" type="button" aria-label="Quitar proveedor">×</button></td></tr>`).join('')}</tbody></table></div>
   <div class="row"><button class="btn ghost sm" id="bAddProvA" type="button">+ Proveedor</button></div></section>
  <section class="card glass"><h2>Valores por defecto de cada ciclo</h2>
   <div class="row wrap"><label class="sm">Vuelo avión $/ha<input id="aOpA" inputmode="decimal" value="${esc(scfg.operacion.avion)}"></label><label class="sm">Vuelo dron $/ha<input id="aOpD" inputmode="decimal" value="${esc(scfg.operacion.dron)}"></label><label class="sm">Aceite A/A $/GL<input id="aOpAc" inputmode="decimal" value="${esc(scfg.operacion.aceite!=null?scfg.operacion.aceite:8.2)}"></label><label class="sm">Costo del dinero % mensual<input id="aTasa" inputmode="decimal" value="${esc(tasa())}"></label></div></section>
@@ -861,6 +873,7 @@ document.addEventListener('change',async e=>{const t=e.target;const c=cur();cons
  if(t.id==='aOtroUsr'&&val){scfg.permisos=scfg.permisos||{};scfg.permisos[val]={ver:true};touchScfg();toast('Acceso dado: marque sus permisos');render();return}
  if(t.id==='aTasa'){scfg.tasa=num(val);touchScfg();return}
  if(t.id==='aOpA'||t.id==='aOpD'||t.id==='aOpAc'){scfg.operacion[t.id==='aOpA'?'avion':t.id==='aOpD'?'dron':'aceite']=num(val);touchScfg();return}
+ if(t.dataset.amail!==undefined){const pv=t.dataset.amail;scfg.provCond=scfg.provCond||{};scfg.provCond[pv]=Object.assign({},scfg.provCond[pv],{email:String(val).replace(/[;\s]+/g,',').replace(/,+/g,',').replace(/^,|,$/g,'').toLowerCase()});touchScfg();return}
  if(t.dataset.aplazo!==undefined){const pv=t.dataset.aplazo;scfg.provCond=scfg.provCond||{};scfg.provCond[pv]=Object.assign({},scfg.provCond[pv],{plazo:num(val)});touchScfg();return}
  if(t.dataset.aprov!==undefined){const i=+t.dataset.aprov,old=scfg.proveedores[i],nv=String(val).trim().toUpperCase();if(!nv||nv===old){render();return}scfg.proveedores[i]=nv;scfg.provCond=scfg.provCond||{};if(scfg.provCond[old]){scfg.provCond[nv]=scfg.provCond[old];delete scfg.provCond[old]}touchScfg();render();return}
  if(t.id==='aPlan'||t.id==='aCot'||t.id==='aResp'){scfg[{aPlan:'planPath',aCot:'cotPath',aResp:'respaldos'}[t.id]]=val.trim();touchScfg();return}
