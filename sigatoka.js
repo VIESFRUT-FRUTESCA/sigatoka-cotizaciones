@@ -374,7 +374,7 @@ async function abrirCorreo(c){const t=textoCorreo(c);const asunto=`Solicitud de 
  const enviar=async modo=>{const{v,asu,to}=datos();if(!to.length)return toast('Marque al menos un proveedor',true);
   const q=k=>encodeURIComponent(k);
   const url=modo==='hot'?`https://outlook.live.com/mail/0/deeplink/compose?bcc=${q(to.join(';'))}&subject=${q(asu)}&body=${q(v)}`:`mailto:?bcc=${q(to.join(','))}&subject=${q(asu)}&body=${q(v)}`;
-  window.open(url,modo==='hot'?'_blank':'_self');log(c,'Pedido de proformas a '+[...document.querySelectorAll('[data-mpv]')].filter(x=>x.checked).map(x=>x.dataset.mpv).join(', '));await saveC(c);$('#dlgNo').click();toast('Se abrió el correo: revise y presione Enviar')};
+  window.open(url,modo==='hot'?'_blank':'_self');c.pedido=c.pedido||new Date().toISOString().slice(0,16);log(c,'Pedido de proformas a '+[...document.querySelectorAll('[data-mpv]')].filter(x=>x.checked).map(x=>x.dataset.mpv).join(', '));await saveC(c);$('#dlgNo').click();toast('Se abrió el correo: revise y presione Enviar')};
  const h=$('#bMailHot'),m=$('#bMailApp');if(h)h.onclick=e=>{e.stopPropagation();enviar('hot')};if(m)m.onclick=e=>{e.stopPropagation();enviar('app')};
  const ok=await pr;
  if(!ok)return;const v=($('#tCorreo')||{}).value||t;try{await navigator.clipboard.writeText(v);toast('Mensaje copiado: péguelo en el correo')}catch(e){toast('No se pudo copiar: seleccione el texto y cópielo',true)}}
@@ -388,7 +388,7 @@ function vPrecios(c){const k=calc(c);const ed=editable(c);const dis=ed?'':'disab
  if(!(c.productos||[]).length)return '<div class="msg">Primero cargue la recomendación.</div>';
  const low=pid=>{const v=PV.map(p=>k.price(pid,p)).filter(x=>x>0);return v.length>1?Math.min(...v):0};
  return `<section class="card glass"><div class="row wrap"><label class="sm">Vuelo avión $/ha<input id="opA" inputmode="decimal" value="${esc(c.operacion.avion)}" ${dis}></label><label class="sm">Vuelo dron $/ha<input id="opD" inputmode="decimal" value="${esc(c.operacion.dron)}" ${dis}></label><label class="sm">Aceite A/A $/GL<input id="opAc" inputmode="decimal" value="${esc(precioAceite(c))}" ${dis}></label></div></section>
- <section class="card glass"><div class="row between wrap"><h2>Comparativo por proveedor</h2>${ed?`<div class="row wrap"><button class="btn ghost sm" id="bCorreo" type="button">✉ Mensaje para proveedores</button><button class="btn pri sm" id="bProf" type="button">📄 Leer proforma</button><button class="btn ghost sm" id="bProfFoto" type="button">📷 Tomar foto</button></div>`:''}</div><p class="sub">Suba la proforma en Excel, PDF o imagen, o tómele una foto: la app reconoce el proveedor y pone los precios.</p><div class="scroll"><table class="tbl num"><thead><tr><th class="l" rowspan="2">Producto</th><th rowspan="2">Dosis</th><th rowspan="2">Cantidad</th>
+ <section class="card glass"><div class="row between wrap"><h2>Comparativo por proveedor</h2>${ed?`<div class="row wrap"><button class="btn ghost sm" id="bCorreo" type="button">✉ Mensaje para proveedores</button><button class="btn ghost sm" id="bBuzon" type="button">📥 Buscar proformas en el correo</button><button class="btn pri sm" id="bProf" type="button">📄 Leer proforma</button><button class="btn ghost sm" id="bProfFoto" type="button">📷 Tomar foto</button></div>`:''}</div><p class="sub">Suba la proforma en Excel, PDF o imagen, o tómele una foto: la app reconoce el proveedor y pone los precios.</p><div class="scroll"><table class="tbl num"><thead><tr><th class="l" rowspan="2">Producto</th><th rowspan="2">Dosis</th><th rowspan="2">Cantidad</th>
  ${PV.map((p,i)=>`<th colspan="2" class="pvh"><input class="t pv" list="dlProv" data-pv="${i}" value="${esc(p)}" ${dis}>${(d=>`<span class="cond"><label class="ben">Beneficio<input class="t" data-cond="${esc(p)}|ben" value="${esc(d.ben)}" placeholder="entrega, bonificación…" ${dis}></label><small class="cd">${num(d.plazo)?d.plazo+' días de crédito':'Contado'}</small></span>`)(condOf(c,p))}${ed?`<span class="row"><button class="btn xs ghost" data-leer="${i}" type="button">Leer proforma</button><button class="x" data-delpv="${i}" type="button" aria-label="Quitar proveedor">×</button></span>`:''}</th>`).join('')}<th rowspan="2">Diferencia</th></tr>
  <tr>${PV.map(()=>'<th>Precio</th><th>Total</th>').join('')}</tr></thead><tbody>
  ${c.productos.map(p=>{const lo=low(p.id);const vals=PV.map(pv=>k.price(p.id,pv)).filter(x=>x>0);const dif=vals.length>1?(Math.max(...vals)-Math.min(...vals))*k.tot[p.id].all:0;
@@ -566,8 +566,18 @@ function precioUnit(nums,qty){const okP=v=>v>=.3&&v<5000;
  const ok=nums.filter(okP);const dec=ok.filter(v=>v%1);return dec.length?dec[dec.length-1]:ok.length?ok[ok.length-1]:0}
 function provDe(text,c){const T=norm(text);const cand=[...new Set([...(c.proveedores||[]),...scfg.proveedores])];let best=null,bi=1e9;
  for(const pv of cand){for(const k of [norm(pv),norm(pv).slice(0,6)]){if(k.length<4)continue;const i=T.indexOf(k);if(i>=0&&i<bi){bi=i;best=pv}}}return best}
-async function leerProforma(file,i){const c=cur();if(!c)return;busy='Leyendo la proforma…';render();
- try{const text=await textoDe(file);let pv=i>=0?c.proveedores[i]:provDe(text,c);busy='';render();
+/* proformas que el ayudante de la computadora bajó del correo a /sigatoka/proformas */
+async function buscarBuzon(c){busy='Buscando proformas del correo…';render();let ix=[];
+ try{ix=await (await dbxDown('/sigatoka/proformas/indice.json')).json()}catch(e){busy='';render();return toast(e.status===409?'Todavía no llegan proformas del correo (el ayudante de la computadora las baja cada 15 minutos).':'No se pudo revisar: '+e.message,true)}
+ busy='';render();const desde=c.pedido||(c.fecha?new Date(new Date(c.fecha)-21*864e5).toISOString().slice(0,10):'');const ya=c.profLeidas||[];
+ const L=ix.filter(x=>x.fecha>=desde).reverse();if(!L.length)return toast('No hay proformas nuevas en el correo desde el pedido.',true);
+ if(!(await ask(`<h3>Proformas del correo</h3><p class="sub">Marque las que quiere leer. Las ya leídas están desmarcadas.</p><div class="fumlist">${L.map((x,j)=>`<label class="fum"><input type="checkbox" data-bz="${j}" ${ya.includes(x.path)?'':'checked'}> <b>${esc(x.prov||x.de)}</b> · ${esc(x.nombre)} <small>${esc(x.fecha.replace('T',' '))} · ${esc(x.asunto)}</small></label>`).join('')}</div>`,'Leer')))return;
+ const sel=[...document.querySelectorAll('[data-bz]')].filter(x=>x.checked).map(x=>L[+x.dataset.bz]);
+ for(const x of sel){try{busy='Bajando '+x.nombre+'…';render();const b=await (await dbxDown(x.path)).blob();busy='';
+   await leerProforma(new File([b],x.nombre,{type:b.type}),-1,x.prov||'');const cc=cur();cc.profLeidas=[...new Set([...(cc.profLeidas||[]),x.path])];await saveC(cc)}
+  catch(e){busy='';render();toast('No se pudo leer '+x.nombre+': '+e.message,true)}}}
+async function leerProforma(file,i,pvHint){const c=cur();if(!c)return;busy='Leyendo la proforma…';render();
+ try{const text=await textoDe(file);let pv=i>=0?c.proveedores[i]:(pvHint||provDe(text,c));busy='';render();
   if(!pv){const op=[...new Set([...(c.proveedores||[]),...scfg.proveedores])];
    if(!(await ask(`<h3>¿De qué proveedor es la proforma?</h3><p class="sub">No se encontró el nombre en el documento.</p><label>Proveedor<input id="pfPv" list="pfL" autocapitalize="characters"><datalist id="pfL">${op.map(x=>`<option value="${esc(x)}">`).join('')}</datalist></label>`,'Continuar')))return;
    pv=(($('#pfPv')||{}).value||'').trim().toUpperCase();if(!pv)return}
@@ -837,6 +847,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button,td.
  if(t.id==='bBorrar'){if(!(await ask(`<h3>Eliminar ciclo ${esc(c.ciclo)} · ${esc(c.anio)}</h3><p>Se borra con todos sus precios para todos los usuarios. Los Excel ya llenados no se tocan.</p>`,'Eliminar','bad')))return;c.borrado=true;await saveC(c);pickDefault();render();return}
  if(t.id==='bAddPv'){c.proveedores.push('PROVEEDOR '+(c.proveedores.length+1));await saveC(c);render();return}
  if(t.dataset.delpv){const i=+t.dataset.delpv,pv=c.proveedores[i];if(!(await ask(`<p>¿Quitar a <b>${esc(pv)}</b> y sus precios de este ciclo?</p>`,'Quitar','bad')))return;c.proveedores.splice(i,1);for(const pid in c.precios)delete c.precios[pid][pv];await saveC(c);render();return}
+ if(t.id==='bBuzon'){await buscarBuzon(c);return}
  if(t.id==='bCorreo'){await abrirCorreo(c);return}
  if(t.id==='bProf'||t.id==='bProfFoto'){const f=$(t.id==='bProf'?'#fProv':'#fProvCam');f.dataset.i='-1';f.value='';f.click();return}
  if(t.dataset.leer){const f=$('#fProv');f.dataset.i=t.dataset.leer;f.value='';f.click();return}
