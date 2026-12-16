@@ -173,8 +173,8 @@ function matchHac(n){const k=norm(n);if(!k)return null;
  for(const[a,b]of rules)if(k.includes(a))return scfg.haciendas.find(h=>h.n===b)||null;return scfg.haciendas.find(h=>k.includes(norm(h.n)))||null}
 function prodDef(nombre,ing){const k=norm(nombre);if(scfg.productos[k])return scfg.productos[k];
  if(ing){const hit=Object.entries(scfg.productos).find(([,p])=>p.ing&&norm(p.ing)===norm(ing));if(hit&&!nombre)return Object.assign({nombre:hit[0]},hit[1])}
- let cat='fungicida',sg=true,u='LTS';
- if(/ACEITE|BANOLE|OIL|SPRAYTEX/.test(k)){cat='aceite';u='GLS'}else if(/CARRIER|COSMO|EMULS|AGUA/.test(k))cat='emulsificante';else if(/KELP|ALGA|BIOEST|EQUILIB|GALIL|AMINO/.test(k)){cat='bioestimulante';sg=false}else if(/FOLIAR|CYTO|ZINC|BORO|CALCIO|TRAZEX/.test(k)){cat='foliar';sg=false}
+ let cat='fungicida',u='LTS';const sg=true;
+ if(/ACEITE|BANOLE|OIL|SPRAYTEX/.test(k)){cat='aceite';u='GLS'}else if(/CARRIER|COSMO|EMULS|AGUA/.test(k))cat='emulsificante';else if(/KELP|ALGA|BIOEST|EQUILIB|GALIL|AMINO/.test(k)){cat='bioestimulante'}else if(/FOLIAR|CYTO|ZINC|BORO|CALCIO|TRAZEX/.test(k)){cat='foliar'}
  const pl=String(nombre||'').toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());return{ing:ing||'',cat,plan:pl,sgtk:sg,u}}
 function calc(c){const P=c.productos||[],H=c.haciendas||[];
  const q=(h,p,m)=>m==='avion'?(p.avion?num(h.hasAvion)*num(p.dosis):0):(p.dron?num(h.hasDron)*num(p.dosis):0);
@@ -183,7 +183,7 @@ function calc(c){const P=c.productos||[],H=c.haciendas||[];
  const price=(pid,pv)=>num(((c.precios||{})[pid]||{})[pv]);
  const winP=pid=>{const w=(c.ganador||{})[pid];return w?price(pid,w):0};
  const op=c.operacion||scfg.operacion;
- const porHac=H.map(h=>{let sg=0,fo=0;for(const p of P){const v=(q(h,p,'avion')+q(h,p,'dron'))*winP(p.id);if(p.sgtk)sg+=v;else fo+=v}
+ const porHac=H.map(h=>{let sg=0,fo=0;for(const p of P){const v=(q(h,p,'avion')+q(h,p,'dron'))*winP(p.id);sg+=v}
   const opv=num(h.hasAvion)*num(op.avion)+num(h.hasDron)*num(op.dron);sg+=opv;return{h,sg,fo,opv,tot:sg+fo,ha:num(h.hasTotal)?sg/num(h.hasTotal):0}});
  const provTot={};for(const pv of c.proveedores||[]){let t=0,n=0;for(const p of P){const pr=price(p.id,pv);if(pr){t+=pr*tot[p.id].all;n++}}provTot[pv]={t,n}}
  const sum=k=>porHac.reduce((a,x)=>a+x[k],0);
@@ -311,7 +311,7 @@ function vInicio(c){const L=Object.values(ciclos).filter(x=>!x.borrado).sort(ord
  const sig=c.estado==='por_aprobar'?(can('aprobar')?['Revisar y aprobar proveedores','aprobar']:['Esperando a gerencia','aprobar']):c.estado==='aprobado'?['Llenar los Excel del plan','plan']:c.estado==='excel'?['Marcar lo fumigado','plan']:c.estado==='fumigado'?['Ver cotización','cotizacion']:(c.productos||[]).length?['Cargar precios de proveedores','precios']:['Subir la recomendación','recomendacion'];
  return headC(c)+`<div class="kpis">
   <div class="kpi"><small>Costo del ciclo</small><b>${k.total?usd0(k.total):'—'}</b><em>${k.fo?'incluye '+usd0(k.fo)+' en foliares':'con operación aérea'}</em></div>
-  <div class="kpi acc"><small>Costo Sigatoka / ha</small><b>${k.haSg?usd(k.haSg):'—'}</b><em>fungicidas, aceite, emulsificante y vuelo</em></div>
+  <div class="kpi acc"><small>Costo Sigatoka / ha</small><b>${k.haSg?usd(k.haSg):'—'}</b><em>todos los productos y el vuelo</em></div>
   <div class="kpi"><small>Hectáreas</small><b>${f1(k.has.tot)}</b><em>${f1(k.has.av)} avión · ${f1(k.has.dr)} dron</em></div>
   <div class="kpi"><small>Productos</small><b>${(c.productos||[]).length}</b><em>${(c.proveedores||[]).length} proveedores cotizados</em></div></div>
  <a class="next glass" href="#${sig[1]}"><span>Siguiente paso</span><b>${sig[0]}</b><i>→</i></a>
@@ -321,12 +321,12 @@ function vInicio(c){const L=Object.values(ciclos).filter(x=>!x.borrado).sort(ord
 function vRec(c){const k=calc(c);const ed=editable(c);const dis=ed?'':'disabled';const P=c.productos||[];
  let h=ed?`<section class="card glass">${dropZone()}</section>`:'';
  h+=`<section class="card glass"><div class="row wrap"><label class="sm">Ciclo<input id="cCiclo" type="number" inputmode="numeric" value="${esc(c.ciclo)}" ${dis}></label><label class="sm">Año<input id="cAnio" type="number" inputmode="numeric" value="${esc(c.anio)}" ${dis}></label><label>Fecha<input id="cFecha" type="date" value="${esc(c.fecha)}" ${dis}></label></div></section>
- <section class="card glass"><h2>Productos y dosis por hectárea</h2><div class="scroll"><table class="tbl"><thead><tr><th class="l">Nombre comercial</th><th class="l">Ingrediente activo</th><th>Dosis/ha</th><th>Unidad</th><th>Avión</th><th>Dron</th><th class="l">Tipo</th><th class="l">Nombre en el plan</th><th>Costo Sigatoka</th><th></th></tr></thead><tbody>
+ <section class="card glass"><h2>Productos y dosis por hectárea</h2><div class="scroll"><table class="tbl"><thead><tr><th class="l">Nombre comercial</th><th class="l">Ingrediente activo</th><th>Dosis/ha</th><th>Unidad</th><th>Avión</th><th>Dron</th><th class="l">Tipo</th><th class="l">Nombre en el plan</th><th></th></tr></thead><tbody>
  ${P.map(p=>`<tr data-p="${esc(p.id)}"><td class="l"><input class="t" data-f="nombre" value="${esc(p.nombre)}" ${dis}></td><td class="l"><input class="t" data-f="ing" value="${esc(p.ing)}" ${dis}></td><td><input data-f="dosis" inputmode="decimal" value="${esc(p.dosis)}" ${dis}></td>
   <td><select data-f="u" ${dis}>${['LTS','GLS','KG','CC'].map(u=>`<option ${p.u===u?'selected':''}>${u}</option>`).join('')}</select></td>
   <td><input type="checkbox" data-f="avion" ${p.avion?'checked':''} ${dis}></td><td><input type="checkbox" data-f="dron" ${p.dron?'checked':''} ${dis}></td>
   <td class="l"><select data-f="cat" ${dis}>${Object.entries(CATS).map(([a,b])=>`<option value="${a}" ${p.cat===a?'selected':''}>${b}</option>`).join('')}</select></td>
-  <td class="l"><input class="t" data-f="plan" value="${esc(p.plan)}" ${dis}></td><td><input type="checkbox" data-f="sgtk" ${p.sgtk?'checked':''} ${dis}></td><td>${ed?`<button class="x" data-delp="${esc(p.id)}" type="button" aria-label="Quitar">×</button>`:''}</td></tr>`).join('')}</tbody></table></div>
+  <td class="l"><input class="t" data-f="plan" value="${esc(p.plan)}" ${dis}></td><td>${ed?`<button class="x" data-delp="${esc(p.id)}" type="button" aria-label="Quitar">×</button>`:''}</td></tr>`).join('')}</tbody></table></div>
  ${ed?'<button class="btn ghost sm" id="bAddP" type="button">+ Producto</button>':''}</section>
  <section class="card glass"><h2>Haciendas</h2><div class="scroll"><table class="tbl"><thead><tr><th class="l">Hacienda</th><th>Ciclo</th><th>Has total</th><th>Has dron</th><th>Has avión</th><th class="l">Fecha</th><th>Sem.</th><th>Frec.</th><th></th></tr></thead><tbody>
  ${(c.haciendas||[]).map(x=>`<tr data-h="${esc(x.id)}"><td class="l"><input class="t" data-f="nombre" value="${esc(x.nombre)}" ${dis}>${hacDef(x.nombre)?'':'<small class="bad">No está en Ajustes</small>'}</td><td><input data-f="ciclo" inputmode="numeric" value="${esc(x.ciclo)}" placeholder="${esc(c.ciclo)}" ${dis}></td>
@@ -335,8 +335,27 @@ function vRec(c){const k=calc(c);const ed=editable(c);const dis=ed?'':'disabled'
  <tr class="tot"><td class="l">TOTAL</td><td></td><td>${f1(k.has.tot)}</td><td>${f1(k.has.dr)}</td><td>${f1(k.has.av)}</td><td colspan="4"></td></tr></tbody></table></div>
  ${ed?'<button class="btn ghost sm" id="bAddH" type="button">+ Hacienda</button>':''}</section>
  ${P.length?vCant(c,k):''}
- <div class="row end">${ed&&P.length?'<a class="btn pri" href="#precios">Siguiente: precios →</a>':''}</div>`;
+ <div class="row end">${P.length?'<button class="btn ghost" id="bCorreo" type="button">✉ Mensaje para proveedores</button>':''}${ed&&P.length?'<a class="btn pri" href="#precios">Siguiente: precios →</a>':''}</div>`;
  return h}
+/* mensaje para pedir proformas: cantidades totales del ciclo (sin el aceite, que lo pone la A/A) */
+function textoCorreo(c){const k=calc(c);const L=(c.productos||[]).filter(p=>!esAceite(p)&&k.tot[p.id].all>0);
+ const fs=(c.haciendas||[]).map(h=>h.fecha).filter(Boolean).sort();
+ return `Estimados señores:
+
+Reciban un cordial saludo de Viesfrut. Por medio del presente les solicitamos su proforma para el ciclo ${c.ciclo} de control de Sigatoka${fs[0]?`, con aplicación desde el ${fdl(fs[0])}`:''}, con las siguientes cantidades:
+
+${L.map((p,i)=>`${i+1}. ${p.nombre}${p.ing?' ('+p.ing+')':''}: ${f2(Math.ceil(k.tot[p.id].all*100)/100)} ${p.u}`).join(String.fromCharCode(10))}
+
+Por favor indicar precio unitario, plazo de crédito, beneficios o bonificaciones y fecha de entrega.
+
+Quedamos atentos a su respuesta.
+
+Saludos cordiales,
+${(me&&me.nombre)||''}
+Viesfrut`}
+async function abrirCorreo(c){const t=textoCorreo(c);
+ const ok=await ask(`<h3>Mensaje para proveedores</h3><p class="sub">Cópielo y péguelo en el correo a cada proveedor.</p><textarea id="tCorreo" rows="16" style="width:100%;font:inherit">${esc(t)}</textarea>`,'Copiar mensaje');
+ if(!ok)return;const v=($('#tCorreo')||{}).value||t;try{await navigator.clipboard.writeText(v);toast('Mensaje copiado: péguelo en el correo')}catch(e){toast('No se pudo copiar: seleccione el texto y cópielo',true)}}
 function vCant(c,k){const P=c.productos,av=P.filter(p=>p.avion),dr=P.filter(p=>p.dron);
  return `<section class="card glass"><h2>Cantidades por hacienda</h2><div class="scroll"><table class="tbl num"><thead><tr><th class="l" rowspan="2">Hacienda</th>${av.length?`<th class="av" colspan="${av.length}">Aplicación con avión</th>`:''}${dr.length?`<th class="dr" colspan="${dr.length}">Aplicación con dron</th>`:''}</tr>
  <tr>${av.map(p=>`<th class="av"><small>${esc(p.ing)}</small>${esc(p.nombre)}<small>${esc(p.u)} · ${f2(num(p.dosis))}</small></th>`).join('')}${dr.map(p=>`<th class="dr"><small>${esc(p.ing)}</small>${esc(p.nombre)}<small>${esc(p.u)} · ${f2(num(p.dosis))}</small></th>`).join('')}</tr></thead><tbody>
@@ -347,7 +366,7 @@ function vPrecios(c){const k=calc(c);const ed=editable(c);const dis=ed?'':'disab
  if(!(c.productos||[]).length)return '<div class="msg">Primero cargue la recomendación.</div>';
  const low=pid=>{const v=PV.map(p=>k.price(pid,p)).filter(x=>x>0);return v.length>1?Math.min(...v):0};
  return `<section class="card glass"><div class="row wrap"><label class="sm">Vuelo avión $/ha<input id="opA" inputmode="decimal" value="${esc(c.operacion.avion)}" ${dis}></label><label class="sm">Vuelo dron $/ha<input id="opD" inputmode="decimal" value="${esc(c.operacion.dron)}" ${dis}></label><label class="sm">Aceite A/A $/GL<input id="opAc" inputmode="decimal" value="${esc(precioAceite(c))}" ${dis}></label></div></section>
- <section class="card glass"><div class="row between wrap"><h2>Comparativo por proveedor</h2>${ed?`<div class="row wrap"><button class="btn pri sm" id="bProf" type="button">📄 Leer proforma</button><button class="btn ghost sm" id="bProfFoto" type="button">📷 Tomar foto</button></div>`:''}</div><p class="sub">Suba la proforma en Excel, PDF o imagen, o tómele una foto: la app reconoce el proveedor y pone los precios.</p><div class="scroll"><table class="tbl num"><thead><tr><th class="l" rowspan="2">Producto</th><th rowspan="2">Dosis</th><th rowspan="2">Cantidad</th>
+ <section class="card glass"><div class="row between wrap"><h2>Comparativo por proveedor</h2>${ed?`<div class="row wrap"><button class="btn ghost sm" id="bCorreo" type="button">✉ Mensaje para proveedores</button><button class="btn pri sm" id="bProf" type="button">📄 Leer proforma</button><button class="btn ghost sm" id="bProfFoto" type="button">📷 Tomar foto</button></div>`:''}</div><p class="sub">Suba la proforma en Excel, PDF o imagen, o tómele una foto: la app reconoce el proveedor y pone los precios.</p><div class="scroll"><table class="tbl num"><thead><tr><th class="l" rowspan="2">Producto</th><th rowspan="2">Dosis</th><th rowspan="2">Cantidad</th>
  ${PV.map((p,i)=>`<th colspan="2" class="pvh"><input class="t pv" list="dlProv" data-pv="${i}" value="${esc(p)}" ${dis}>${(d=>`<span class="cond"><label class="ben">Beneficio<input class="t" data-cond="${esc(p)}|ben" value="${esc(d.ben)}" placeholder="entrega, bonificación…" ${dis}></label><small class="cd">${num(d.plazo)?d.plazo+' días de crédito':'Contado'}</small></span>`)(condOf(c,p))}${ed?`<span class="row"><button class="btn xs ghost" data-leer="${i}" type="button">Leer proforma</button><button class="x" data-delpv="${i}" type="button" aria-label="Quitar proveedor">×</button></span>`:''}</th>`).join('')}<th rowspan="2">Diferencia</th></tr>
  <tr>${PV.map(()=>'<th>Precio</th><th>Total</th>').join('')}</tr></thead><tbody>
  ${c.productos.map(p=>{const lo=low(p.id);const vals=PV.map(pv=>k.price(p.id,pv)).filter(x=>x>0);const dif=vals.length>1?(Math.max(...vals)-Math.min(...vals))*k.tot[p.id].all:0;
@@ -439,10 +458,10 @@ function vAjustes(){const usAll=cfg.users.filter(u=>u.act!==false).sort((a,b)=>S
  <section class="card glass"><h2>Haciendas y pestañas del plan</h2><div class="scroll"><table class="tbl"><thead><tr><th class="l">Hacienda</th><th class="l">Empresa</th><th class="l">Pestaña avión</th><th class="l">Pestaña dron</th><th></th></tr></thead><tbody>
  ${scfg.haciendas.map((h,i)=>`<tr data-ch="${i}"><td class="l"><input class="t" data-f="n" value="${esc(h.n)}"></td><td class="l"><input class="t" data-f="emp" value="${esc(h.emp)}"></td><td class="l"><input class="t" data-f="avion" value="${esc(h.avion)}"></td><td class="l"><input class="t" data-f="dron" value="${esc(h.dron)}"></td><td><button class="x" data-delch="${i}" type="button" aria-label="Quitar">×</button></td></tr>`).join('')}</tbody></table></div>
  <button class="btn ghost sm" id="bAddCH" type="button">+ Hacienda</button></section>
- <section class="card glass"><h2>Productos conocidos</h2><p class="sub">Se aprenden al guardar cada ciclo.</p><div class="scroll"><table class="tbl stack"><thead><tr><th class="l">Producto</th><th class="l">Ingrediente activo</th><th class="l">Tipo</th><th class="l">En el plan</th><th>Costo Sigatoka</th><th></th></tr></thead><tbody>
- ${Object.entries(scfg.productos).sort().map(([k,p])=>`<tr><td class="l"><b>${esc(k)}</b></td><td class="l">${esc(p.ing)}</td><td class="l">${esc(CATS[p.cat]||p.cat)}</td><td class="l">${esc(p.plan)}</td><td>${p.sgtk?'Sí':'No'}</td><td><button class="x" data-delprod="${esc(k)}" type="button" aria-label="Olvidar">×</button></td></tr>`).join('')}</tbody></table></div></section>`}
+ <section class="card glass"><h2>Productos conocidos</h2><p class="sub">Se aprenden al guardar cada ciclo.</p><div class="scroll"><table class="tbl stack"><thead><tr><th class="l">Producto</th><th class="l">Ingrediente activo</th><th class="l">Tipo</th><th class="l">En el plan</th><th></th></tr></thead><tbody>
+ ${Object.entries(scfg.productos).sort().map(([k,p])=>`<tr><td class="l"><b>${esc(k)}</b></td><td class="l">${esc(p.ing)}</td><td class="l">${esc(CATS[p.cat]||p.cat)}</td><td class="l">${esc(p.plan)}</td><td><button class="x" data-delprod="${esc(k)}" type="button" aria-label="Olvidar">×</button></td></tr>`).join('')}</tbody></table></div></section>`}
 
-function learn(c){let ch=false;for(const p of c.productos||[]){const k=norm(p.nombre);if(!k)continue;const n={ing:p.ing||'',cat:p.cat,plan:p.plan,sgtk:!!p.sgtk,u:p.u};if(JSON.stringify(scfg.productos[k])!==JSON.stringify(n)){scfg.productos[k]=n;ch=true}}
+function learn(c){let ch=false;for(const p of c.productos||[]){const k=norm(p.nombre);if(!k)continue;const n={ing:p.ing||'',cat:p.cat,plan:p.plan,sgtk:true,u:p.u};if(JSON.stringify(scfg.productos[k])!==JSON.stringify(n)){scfg.productos[k]=n;ch=true}}
  for(const pv of c.proveedores||[])if(pv&&!/^PROVEEDOR \d/.test(pv)&&!scfg.proveedores.some(x=>norm(x)===norm(pv))){scfg.proveedores.push(pv);ch=true}
  if(ch&&can('compras'))touchScfg()}
 
@@ -796,6 +815,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button,td.
  if(t.id==='bBorrar'){if(!(await ask(`<h3>Eliminar ciclo ${esc(c.ciclo)} · ${esc(c.anio)}</h3><p>Se borra con todos sus precios para todos los usuarios. Los Excel ya llenados no se tocan.</p>`,'Eliminar','bad')))return;c.borrado=true;await saveC(c);pickDefault();render();return}
  if(t.id==='bAddPv'){c.proveedores.push('PROVEEDOR '+(c.proveedores.length+1));await saveC(c);render();return}
  if(t.dataset.delpv){const i=+t.dataset.delpv,pv=c.proveedores[i];if(!(await ask(`<p>¿Quitar a <b>${esc(pv)}</b> y sus precios de este ciclo?</p>`,'Quitar','bad')))return;c.proveedores.splice(i,1);for(const pid in c.precios)delete c.precios[pid][pv];await saveC(c);render();return}
+ if(t.id==='bCorreo'){await abrirCorreo(c);return}
  if(t.id==='bProf'||t.id==='bProfFoto'){const f=$(t.id==='bProf'?'#fProv':'#fProvCam');f.dataset.i='-1';f.value='';f.click();return}
  if(t.dataset.leer){const f=$('#fProv');f.dataset.i=t.dataset.leer;f.value='';f.click();return}
  if(t.matches('td.pr')&&editable(c)&&e.target.tagName!=='INPUT'){const[pid,pv]=t.dataset.sug.split('|');c.sugerido=c.sugerido||{};if(c.sugerido[pid]===pv)delete c.sugerido[pid];else c.sugerido[pid]=pv;await saveC(c);render();return}
