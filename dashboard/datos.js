@@ -7,7 +7,9 @@
   'use strict';
   var DBX_KEY = 'op9snb8kuor4s1r';
   // Nombre de cada hacienda como aparece en el dashboard actual
-  var HAC = { 'PORVENIR': 'EL PORVENIR', 'M. AUXILIADORA': 'MA AUXILIADORA', 'SAN JUAN 3': 'SAN JUAN' };
+  var HAC = { 'PORVENIR': 'EL PORVENIR', 'M. AUXILIADORA': 'MA AUXILIADORA' };
+  // en el plan anterior «SAN JUAN» era San Juan 3: se muestra con su nombre
+  var HAC_BASE = { 'SAN JUAN': 'SAN JUAN 3' };
   var TIPO = { fungicida: 'Control SGTK', bioestimulante: 'Bioestimulante', micro: 'Microelementos', foliar: 'Microelementos', aceite: 'Oil', emulsificante: 'Coadyuvante' };
   // Ciclos que pueden tener «Real»: dentro de ellos solo cuenta lo que ya se fumigó (fila en negro); lo programado (azul) todavía no
   var REAL = { excel: 1, fumigado: 1 };
@@ -100,28 +102,51 @@
     var pp = (CACHE.ppto && CACHE.ppto.rows) || [];
     var cub = (CACHE.ppto && CACHE.ppto.cubiertos) || {};
     var origS = (CACHE.ppto && CACHE.ppto.series) || [];
-    // de los ciclos que vienen del plan, lo que en el sistema volvió a «programado» (o aún no llega su fecha) no cuenta como real
-    var hoyD = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10), noReal = {};
+    /* Ciclos que vienen del plan anterior (dashboard-base): por cada finca se comparan las hectáreas que el plan tenía
+       como Real (filas de servicio) con lo que el sistema dice fumigado. Lo que el plan no tenía se completa desde el sistema
+       (FALTA); si en el sistema una parte volvió a «programado» o su fecha no llega, esa finca no cuenta como real (NOREAL). */
+    var hoyD = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
     var defs0 = (CACHE.scfg && CACHE.scfg.haciendas) || [];
+    var baseHa = {}; // 'Real 2026|29|FINCA' -> [ha de cada servicio]
+    pp.forEach(function (r) { if (!/^Real /.test(origS[r[0]]) || !r[6]) return; var k = origS[r[0]] + '|' + r[2] + '|' + (HAC_BASE[r[1]] || r[1]); (baseHa[k] = baseHa[k] || []).push(num(r[7])); });
+    var NOREAL = {}, FALTA = {}, cerca = function (a, b) { return Math.abs(a - b) < 0.01; };
     Object.keys(CACHE.ciclos).forEach(function (id) {
       var c = CACHE.ciclos[id]; if (!c || c.borrado) return; var fu = c.fumigado || {};
+      if ((cub[String(c.anio)] || []).indexOf(+c.ciclo) < 0) return;
       (c.haciendas || []).forEach(function (h) {
         var d = defs0.filter(function (x) { return x.n === h.nombre; })[0]; if (!d) return;
-        var pend = [['avion', num(h.hasAvion)], ['dron', num(h.hasDron)]].some(function (m) { if (m[1] <= 0 || !d[m[0]]) return false; var x = fu[d[m[0]]]; return !x || (x.fecha || h.fecha) > hoyD; });
-        if (pend) noReal['Real ' + c.anio + '|' + c.ciclo + '|' + (HAC[h.nombre] || h.nombre)] = 1;
+        var k = 'Real ' + c.anio + '|' + c.ciclo + '|' + (HAC[h.nombre] || h.nombre), bh = (baseHa[k] || []).slice();
+        var modos = [['avion', num(h.hasAvion)], ['dron', num(h.hasDron)]].filter(function (m) { return m[1] > 0 && d[m[0]]; });
+        var listo = function (m) { var x = fu[d[m[0]]]; return !!x && (x.fecha || h.fecha) <= hoyD; };
+        if (modos.some(function (m) { return !listo(m); })) { NOREAL[k] = 1; }
+        if (!bh.length) { modos.forEach(function (m) { if (listo(m)) FALTA[k + '|' + m[0]] = 1; }); return; }
+        var falta = modos.reduce(function (a, m) { return a + m[1]; }, 0) - bh.reduce(function (a, x) { return a + x; }, 0);
+        if (falta < 0.01) return;
+        modos.forEach(function (m) { var i = bh.findIndex(function (x) { return cerca(x, m[1]); }); if (i >= 0) { bh.splice(i, 1); return; } if (m[1] <= falta + 0.01 && listo(m)) FALTA[k + '|' + m[0]] = 1; });
       });
     });
-    pp.forEach(function (r) { if (noReal[origS[r[0]] + '|' + r[2] + '|' + r[1]]) return; var x = r.slice(); x[0] = idx(origS[r[0]]); rows.push(x); });
+    pp.forEach(function (r) {
+      var x = r.slice(); x[1] = HAC_BASE[x[1]] || x[1];
+      if (NOREAL[origS[r[0]] + '|' + r[2] + '|' + x[1]]) return; x[0] = idx(origS[r[0]]); rows.push(x);
+    });
+    // precio real que tenía el plan para ese producto en ese ciclo (para ciclos importados sin precio)
+    var nrm = function (x) { return String(x || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9 ]/g, ' ').trim(); };
+    function precioBase(serie, ciclo, nom, dosis) {
+      var w = nrm(nom).split(' ')[0], u = 0, q = 0; if (!w || !dosis) return 0;
+      pp.forEach(function (r) { if (origS[r[0]] !== serie || r[2] !== String(ciclo) || r[6] || nrm(r[5]).indexOf(w) !== 0) return; u += num(r[8]); q += num(r[7]) * dosis; });
+      return q ? u / q : 0;
+    }
     var sinPrecio = [];
     Object.keys(CACHE.ciclos).sort().forEach(function (id) {
       var c = CACHE.ciclos[id]; if (!c || c.borrado || !REAL[c.estado]) return;
-      if ((cub[String(c.anio)] || []).indexOf(+c.ciclo) >= 0) return; // ya está en el plan, tal cual
+      var cubierto = (cub[String(c.anio)] || []).indexOf(+c.ciclo) >= 0; // ciclo que ya venía del plan: se usa tal cual, y lo que falte sale del sistema
       var s = idx('Real ' + c.anio), op = c.operacion || (CACHE.scfg && CACHE.scfg.operacion) || {};
       var fu = c.fumigado || {}, defs = (CACHE.scfg && CACHE.scfg.haciendas) || [];
       (c.haciendas || []).forEach(function (h) {
         var d = defs.filter(function (x) { return x.n === h.nombre; })[0] || {}, hn = HAC[h.nombre] || h.nombre;
         [['avion', num(h.hasAvion)], ['dron', num(h.hasDron)]].forEach(function (m) {
           var modo = m[0], has = m[1]; if (has <= 0) return;
+          if (cubierto && (NOREAL['Real ' + c.anio + '|' + c.ciclo + '|' + hn] || !FALTA['Real ' + c.anio + '|' + c.ciclo + '|' + hn + '|' + modo])) return; // ya viene del plan (o aún no es real)
           var hecho = d[modo] ? fu[d[modo]] : (c.estado === 'fumigado' ? { fecha: h.fecha } : null); if (!hecho) return; // todavía en azul: no es real
           var fh = hecho.fecha || h.fecha, hoy = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
           if (fh > hoy) return; // marcado, pero su fecha aún no llega: será real ese día
@@ -129,7 +154,7 @@
           rows.push([s, hn, String(c.ciclo), sem, 'SERVICIO DE FUMIGACIÓN', modo === 'avion' ? 'Avión' : 'Drone', 1, has, +(has * num(op[modo])).toFixed(2)]);
           (c.productos || []).forEach(function (p) {
             if (!p[modo]) return;
-            var pv = (c.ganador || {})[p.id], pr = num(((c.precios || {})[p.id] || {})[pv]);
+            var pv = (c.ganador || {})[p.id], pr = num(((c.precios || {})[p.id] || {})[pv]) || precioBase('Real ' + c.anio, c.ciclo, p.plan || p.nombre, num(p.dosis));
             if (!pr && sinPrecio.indexOf(c.ciclo + ' ' + p.nombre) < 0) sinPrecio.push(c.ciclo + ' ' + p.nombre);
             var nom = String(p.plan || p.nombre), partes = nom.split(/\s*[·\/]\s*/);
             if (partes.length === 2) nom = modo === 'avion' ? partes[0] : partes[1];
