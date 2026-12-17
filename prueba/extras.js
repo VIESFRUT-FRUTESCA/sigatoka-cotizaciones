@@ -111,15 +111,24 @@ const SECTORES=[['Porvenir','PORVENIR'],['Previ 1&2_avion','PREVI 1&2_avion'],['
 const SLOTCOL={8:9,10:11,12:13,14:15,16:17,18:19,20:21,23:23,25:25,27:27,29:29,31:31};
 const anioDe=f=>+String(f||'').slice(0,4);
 function filasDelPlan(){const L=[];for(const c of Object.values(ciclos)){if(!c||c.borrado||!['aprobado','excel','fumigado'].includes(c.estado))continue;const fu=c.fumigado||{};
-  for(const f of filasPlan(c).out){const fecha=(fu[f.hoja]||{}).fecha||f.fecha;L.push(Object.assign({},f,{fecha,c}))}}return L}
-function semanasDisponibles(){const s={};for(const f of filasDelPlan()){const k=anioDe(f.fecha)+'-'+String(isoWeek(f.fecha)).padStart(2,'0');s[k]=1}return Object.keys(s).sort().reverse()}
-async function pedidoSemanaXlsx(semana,anio){const todas=filasDelPlan();
- const de=todas.filter(f=>+isoWeek(f.fecha)===+semana&&anioDe(f.fecha)===+anio);
+  const semC=+isoWeek(c.fecha),anioC=anioDe(c.fecha);
+  for(const f of filasPlan(c).out){const fecha=(fu[f.hoja]||{}).fecha||f.fecha;L.push(Object.assign({},f,{fecha,c,semC,anioC}))}}return L}
+/* la semana del pedido es la semana en que arranca el ciclo: así entra el ciclo completo (todas las hectáreas) */
+function semanasDisponibles(){const s={};for(const f of filasDelPlan()){const k=f.anioC+'-'+String(f.semC).padStart(2,'0');s[k]=1}return Object.keys(s).sort().reverse()}
+/* precios reales: el ganador aprobado; si el ciclo vino importado sin precio, el valor real que tenía el PLAN SIGATOKA */
+let BASE=null;const nrm=x=>String(x||'').toLowerCase().normalize('NFD').replace(/[^a-z0-9 ]/g,' ').trim();
+async function cargarBase(){if(BASE)return BASE;try{BASE=await (await dbxDown('/sigatoka-prueba/plan/dashboard-base.json')).json()}catch(e){BASE={series:[],rows:[]}}return BASE}
+function precioReal(c,k,pd,nombrePlan){const pr=precioDe(c,k,pd);if(pr||!BASE)return pr;const dos=num(pd.dosis);if(!dos)return 0;
+ const w=nrm(nombrePlan||pd.plan||pd.nombre).split(' ')[0];const sr=BASE.series||[];let u=0,q=0;
+ for(const x of BASE.rows||[]){if(x[2]!==String(c.ciclo)||sr[x[0]]!=='Real '+c.anio||x[6])continue;if(!nrm(x[5]).startsWith(w))continue;u+=num(x[8]);q+=num(x[7])*dos}
+ return q?Math.round(u/q*100)/100:0}
+async function pedidoSemanaXlsx(semana,anio){await cargarBase();const todas=filasDelPlan();
+ const de=todas.filter(f=>f.semC===+semana&&f.anioC===+anio);
  if(!de.length)throw new Error(`No hay ciclos en el plan para la semana ${semana} de ${anio}`);
- const porHoja={};for(const f of de){const o=porHoja[f.hoja];if(!o||f.fecha>=o.fecha)porHoja[f.hoja]=f}
+ const porHoja={};for(const f of de){const o=porHoja[f.hoja];if(!o||f.ciclo>=o.ciclo)porHoja[f.hoja]=f}
  const L=nuevoLibro();const H=L.hoja('semana');const cl=L.colL;
  const n10={sz:10},hd={b:true,sz:10,h:'center',fill:COL.verde,bd:'tb'},barra={b:true,sz:10,fill:COL.verdeo,bd:'tb'};
- H.ancho('A',4.7).ancho('B',20).ancho('C',9).ancho('D',10).ancho('E',6).ancho('F',6).ancho('G',11).ancho('H',8);for(let i=9;i<=31;i++)H.ancho(i,i%2?12:8);
+ H.ancho('A',4.7).ancho('B',20).ancho('C',9).ancho('D',10).ancho('E',6).ancho('F',6).ancho('G',11).ancho('H',8);for(let i=9;i<=31;i++)H.ancho(i,i%2?16:8);
  H.c('A3','VIESFRUT S.A',{b:true}).c('A4','Pedido de productos para Control Sigatoka',{b:true});
  H.c('B6','Semana',{b:true,sz:10,h:'center',bd:'tb'}).c('C6',+semana,{b:true,sz:10,h:'center',bd:'tb'}).c('D6',+anio,{b:true,sz:10,h:'center',bd:'tb'});
  /* filas por sector */
@@ -128,8 +137,9 @@ async function pedidoSemanaXlsx(semana,anio){const todas=filasDelPlan();
   const dias=prev?Math.round((new Date(f.fecha)-new Date(prev.fecha))/864e5):null;
   const usado={},slots=[];const k=calc(f.c);
   for(const p of f.productos){const col=[...(SLOTS[p.cat]||[]),...SLOTS.foliar].find(x=>!usado[x]);if(!col)continue;usado[col]=1;
-   const pd=f.c.productos.find(x=>x.id===p.pid)||{};slots.push({col:SLOTCOL[col],nombre:p.nombre,dosis:p.dosis,precio:precioDe(f.c,k,pd)})}
-  return{nom,hoja,n:i+1,f,dias,slots}});
+   const pd=f.c.productos.find(x=>x.id===p.pid)||{};slots.push({col:SLOTCOL[col],nombre:p.nombre,dosis:p.dosis,precio:precioReal(f.c,k,pd,p.nombre)})}
+  const serv=num((f.c.operacion||{})[f.modo==='Avión'?'avion':'dron']);
+  return{nom,hoja,n:i+1,f,dias,slots,serv,haT:serv+slots.reduce((a,x)=>a+x.dosis*x.precio,0)}});
  const tot={area:0,Avión:0,Drone:0};let fmax='';for(const d of det)if(d.f){tot.area+=d.f.area;tot[d.f.modo]=(tot[d.f.modo]||0)+d.f.area;if(d.f.fecha>fmax)fmax=d.f.fecha}
  H.m('B8:C8','Fecha aplicación',hd).c('D8','Area (ha)',hd).c('M8','Servicio',hd).c('N8','Area (ha)',hd).c('O8','Dist %',hd);
  H.m('B9:C9',fmax?{fecha:fmax}:null,{sz:10,h:'center',fmt:F_FECHA}).c('D9',tot.area,{sz:10,fmt:F_2b});
@@ -155,15 +165,26 @@ async function pedidoSemanaXlsx(semana,anio){const todas=filasDelPlan();
   return{rr,sum}};
  let t1=tabla(r+3,'CANTIDADES TOTALES',c0=>c0==='S'?'gl':'lt',(s,f)=>s.dosis*f.area,F_2b);
  H.m(`A${t1.rr}:B${t1.rr}`,'TOTAL',{b:true,sz:10,h:'center'});for(const cn in t1.sum)H.rc(t1.rr,+cn,t1.sum[cn],{b:true,sz:10,h:'right',fmt:F_2b,bd:'t'});
- tabla(t1.rr+2,'COSTO UNITARIO PRODUCTOS',c0=>c0==='S'?'$/gl':'$/lt',s=>s.precio,F_2b);
+ const t2=tabla(t1.rr+2,'COSTO UNITARIO PRODUCTOS',c0=>c0==='S'?'$/gl':'$/lt',s=>s.precio,F_2b);
+ /* COSTO TOTAL / HECTÁREA TRATADA */
+ const r3=t2.rr+2;H.m(`A${r3}:F${r3}`,'COSTO TOTAL / HECTAREA TRATADA',barra);const rh=r3+1;const azH={b:true,sz:10,h:'center',fill:COL.azulu,bd:'tb',wrap:true},vH={b:true,sz:10,h:'center',fill:COL.verde,bd:'tb',wrap:true};
+ H.c('A'+rh,'N°',vH).c('B'+rh,'Sector',vH).c('C'+rh,'$/ha total',azH).c('D'+rh,'Area (ha)',vH).c('E'+rh,'',vH).c('F'+rh,'$/ha serv',vH).c('G'+rh,'Date',vH).c('H'+rh,'Cycle days',vH);
+ for(const[c0,t]of cabEn){const cn=L.colN(c0);H.rc(rh,cn,t,vH);H.rc(rh,cn+1,'$/ha',azH)}H.alto(rh,30);
+ let rr3=rh+1,sumHa=0,sumC=0;
+ for(const d of det){const f=d.f;H.c('A'+rr3,d.n,{sz:10,h:'center'}).c('B'+rr3,d.nom,{sz:10}).c('C'+rr3,f?d.haT:0,{sz:10,h:'right',fmt:F_2b}).c('D'+rr3,f?f.area:0,{sz:10,h:'right',fmt:F_2b}).c('E'+rr3,null,{fill:COL.gris})
+   .c('F'+rr3,f?d.serv:0,{sz:10,h:'right',fmt:F_2b}).c('G'+rr3,f?{fecha:f.fecha}:0,{sz:10,h:'center',fmt:F_FECHA}).c('H'+rr3,d.dias==null?0:d.dias,{sz:10,h:'center',fmt:F_0b});
+  if(f){sumHa+=f.area;sumC+=f.area*d.haT}
+  for(const[c0]of cabEn){const cn=L.colN(c0);const s=(d.slots||[]).find(x=>x.col===cn);H.rc(rr3,cn,s?s.nombre:'-',{sz:10,h:'center',bd:'l',shrink:true});H.rc(rr3,cn+1,s?s.dosis*s.precio:0,{sz:10,h:'right',fmt:F_2b,bd:'r'})}rr3++}
+ H.c('C'+rr3,sumHa?sumC/sumHa:0,{sz:10,h:'right',fmt:F_2b,fill:COL.salmon,bd:'b'}).c('D'+rr3,sumHa,{sz:10,h:'right',fmt:F_2b,fill:COL.salmon,bd:'b'});
+ H.c('B'+(rr3+1),'Costo total de la semana',{b:true,sz:10}).c('D'+(rr3+1),sumC,{b:true,sz:10,h:'right',fmt:F_USD});
  guardarBlob(await L.blob(),`Pedido Sigatoka semana ${semana}-${anio}.xlsx`)}
 
 /* ================= menú «Descargar plan Sigatoka» ================= */
-async function abrirDescarga(){const c=cur();const sems=semanasDisponibles();const pre=c&&c.fecha?anioDe(c.fecha)+'-'+String(isoWeek(c.fecha)).padStart(2,'0'):sems[0];
+async function abrirDescarga(){const c=cur();const sems=semanasDisponibles();const pre=c&&c.fecha?anioDe(c.fecha)+'-'+String(isoWeek(c.fecha)).padStart(2,'0'):sems[0];const cicDe=k=>[...new Set(filasDelPlan().filter(f=>f.anioC+'-'+String(f.semC).padStart(2,'0')===k).map(f=>f.ciclo))].sort((a,b)=>a-b).join(', ');
  const html=`<h3>Descargar plan Sigatoka</h3>
  <label class="fum"><input type="radio" name="tDesc" value="plan" checked><span><b>Plan completo</b><small>El Excel PLAN SIGATOKA con todas las pestañas, el mismo formato de siempre.</small></span></label>
- <label class="fum"><input type="radio" name="tDesc" value="sem"><span><b>Pedido de la semana</b><small>La hoja «Pedido de productos para Control Sigatoka» de una semana.</small></span></label>
- <div class="row wrap" style="margin-top:10px"><label>Semana y año<select id="selSem">${sems.map(s=>{const[a,w]=s.split('-');return`<option value="${s}" ${s===pre?'selected':''}>Semana ${+w} · ${a}</option>`}).join('')}</select></label></div>`;
+ <label class="fum"><input type="radio" name="tDesc" value="sem"><span><b>Pedido de la semana</b><small>La hoja «Pedido de productos para Control Sigatoka» del ciclo que arranca esa semana (todas sus hectáreas), con cantidades, costo unitario y costo por hectárea.</small></span></label>
+ <div class="row wrap" style="margin-top:10px"><label>Semana y año<select id="selSem">${sems.map(s=>{const[a,w]=s.split('-');return`<option value="${s}" ${s===pre?'selected':''}>Semana ${+w} · ${a} · ciclo ${cicDe(s)}</option>`}).join('')}</select></label></div>`;
  if(!(await ask(html,'⬇ Descargar')))return;
  const tipo=(document.querySelector('[name="tDesc"]:checked')||{}).value;
  try{if(tipo==='sem'){const[a,w]=String((document.querySelector('#selSem')||{}).value||pre).split('-');toast('Preparando el pedido de la semana…');await pedidoSemanaXlsx(+w,+a)}else await bajarPlan()}

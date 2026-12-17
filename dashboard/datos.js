@@ -10,7 +10,7 @@
   // Nombre de cada hacienda como aparece en el dashboard actual
   var HAC = { 'PORVENIR': 'EL PORVENIR', 'M. AUXILIADORA': 'MA AUXILIADORA', 'SAN JUAN 3': 'SAN JUAN' };
   var TIPO = { fungicida: 'Control SGTK', bioestimulante: 'Bioestimulante', micro: 'Microelementos', foliar: 'Microelementos', aceite: 'Oil', emulsificante: 'Coadyuvante' };
-  // Ciclos que cuentan como «Real»: ya se llenaron en el plan o ya se fumigaron
+  // Ciclos que pueden tener «Real»: dentro de ellos solo cuenta lo que ya se fumigó (fila en negro); lo programado (azul) todavía no
   var REAL = { excel: 1, fumigado: 1 };
 
   var num = function (v) { v = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isFinite(v) ? v : 0; };
@@ -107,11 +107,15 @@
       var c = CACHE.ciclos[id]; if (!c || c.borrado || !REAL[c.estado]) return;
       if ((cub[String(c.anio)] || []).indexOf(+c.ciclo) >= 0) return; // ya está en el plan, tal cual
       var s = idx('Real ' + c.anio), op = c.operacion || (CACHE.scfg && CACHE.scfg.operacion) || {};
+      var fu = c.fumigado || {}, defs = (CACHE.scfg && CACHE.scfg.haciendas) || [];
       (c.haciendas || []).forEach(function (h) {
-        if (!h.fecha) return;
-        var sem = isoWeek(h.fecha), hn = HAC[h.nombre] || h.nombre;
+        var d = defs.filter(function (x) { return x.n === h.nombre; })[0] || {}, hn = HAC[h.nombre] || h.nombre;
         [['avion', num(h.hasAvion)], ['dron', num(h.hasDron)]].forEach(function (m) {
           var modo = m[0], has = m[1]; if (has <= 0) return;
+          var hecho = d[modo] ? fu[d[modo]] : (c.estado === 'fumigado' ? { fecha: h.fecha } : null); if (!hecho) return; // todavía en azul: no es real
+          var fh = hecho.fecha || h.fecha, hoy = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+          if (fh > hoy) return; // marcado, pero su fecha aún no llega: será real ese día
+          var sem = isoWeek(fh);
           rows.push([s, hn, String(c.ciclo), sem, 'SERVICIO DE FUMIGACIÓN', modo === 'avion' ? 'Avión' : 'Drone', 1, has, +(has * num(op[modo])).toFixed(2)]);
           (c.productos || []).forEach(function (p) {
             if (!p[modo]) return;
