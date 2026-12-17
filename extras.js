@@ -122,14 +122,13 @@ function precioReal(c,k,pd,nombrePlan){const pr=precioDe(c,k,pd);if(pr||!BASE)re
  const w=nrm(nombrePlan||pd.plan||pd.nombre).split(' ')[0];const sr=BASE.series||[];let u=0,q=0;
  for(const x of BASE.rows||[]){if(x[2]!==String(c.ciclo)||sr[x[0]]!=='Real '+c.anio||x[6])continue;if(!nrm(x[5]).startsWith(w))continue;u+=num(x[8]);q+=num(x[7])*dos}
  return q?Math.round(u/q*100)/100:0}
-/* Semana elegida: las filas del plan con fecha en esa semana. Se toma el ciclo que más hectáreas tiene en ella
-   y se muestra completo (todas sus fincas), así la semana 49 o la 50 traen el ciclo 29 entero. */
+/* Semana elegida: igual que la hoja «semana» del PLAN SIGATOKA, por cada pestaña la fila cuya fecha cae en esa semana
+   (pueden ser de ciclos distintos; si hay dos en la misma semana, la primera, como el Excel). Sin fumigación esa semana: «-». */
 async function armarSemana(semana,anio){await cargarBase();const todas=filasDelPlan();
  const en=todas.filter(f=>+isoWeek(f.fecha)===+semana&&anioDe(f.fecha)===+anio);
  if(!en.length)throw new Error(`No hay fumigaciones en el plan para la semana ${semana} de ${anio}`);
- const haC=new Map();for(const f of en)haC.set(f.c,(haC.get(f.c)||0)+f.area);const c0=[...haC.entries()].sort((x,y)=>y[1]-x[1])[0][0];
- const de=todas.filter(f=>f.c===c0);
- const porHoja={};for(const f of de)porHoja[f.hoja]=f;
+ const porHoja={};for(const f of en){const o=porHoja[f.hoja];if(!o||f.fecha<o.fecha||(f.fecha===o.fecha&&f.ciclo<o.ciclo))porHoja[f.hoja]=f}
+ const de=Object.values(porHoja);const cics=[...new Set(de.map(f=>f.ciclo))].sort((a,b)=>a-b);const c0={ciclo:cics.join(' y ')};
  /* filas por sector */
  const det=SECTORES.map(([nom,hoja],i)=>{const f=porHoja[hoja];if(!f)return{nom,hoja,n:i+1};
   const prev=todas.filter(x=>x.hoja===hoja&&x.fecha<f.fecha).sort((a,b)=>a.fecha<b.fecha?1:-1)[0];
@@ -140,13 +139,13 @@ async function armarSemana(semana,anio){await cargarBase();const todas=filasDelP
   const serv=num((f.c.operacion||{})[f.modo==='Avión'?'avion':'dron']);
   return{nom,hoja,n:i+1,f,dias,slots,serv,haT:serv+slots.reduce((a,x)=>a+x.dosis*x.precio,0)}});
  const tot={area:0,Avión:0,Drone:0};let fmax='';for(const d of det)if(d.f){tot.area+=d.f.area;tot[d.f.modo]=(tot[d.f.modo]||0)+d.f.area;if(d.f.fecha>fmax)fmax=d.f.fecha}
- return{todas,de,det,tot,fmax,c0}}
+ return{todas,de,det,tot,fmax,c0,cics}}
 async function pedidoSemanaXlsx(semana,anio){const{det,tot,fmax,c0}=await armarSemana(semana,anio);
  const L=nuevoLibro();const H=L.hoja('semana');const cl=L.colL;
  const n10={sz:10},hd={b:true,sz:10,h:'center',fill:COL.verde,bd:'tb'},barra={b:true,sz:10,fill:COL.verdeo,bd:'tb'};
  H.ancho('A',4.7).ancho('B',20).ancho('C',9).ancho('D',10).ancho('E',6).ancho('F',6).ancho('G',11).ancho('H',8);for(let i=9;i<=31;i++)H.ancho(i,i%2?16:8);
  H.c('A3','VIESFRUT S.A',{b:true}).c('A4','Pedido de productos para Control Sigatoka',{b:true});
- H.c('B6','Semana',{b:true,sz:10,h:'center',bd:'tb'}).c('C6',+semana,{b:true,sz:10,h:'center',bd:'tb'}).c('D6',+anio,{b:true,sz:10,h:'center',bd:'tb'});
+ H.c('B6','Semana',{b:true,sz:10,h:'center',bd:'tb'}).c('C6',+semana,{b:true,sz:10,h:'center',bd:'tb'}).c('D6',+anio,{b:true,sz:10,h:'center',bd:'tb'}).c('E6',(c0.ciclo.includes(' y ')?'Ciclos ':'Ciclo ')+c0.ciclo,{b:true,sz:10});
 
  H.m('B8:C8','Fecha aplicación',hd).c('D8','Area (ha)',hd).c('M8','Servicio',hd).c('N8','Area (ha)',hd).c('O8','Dist %',hd);
  H.m('B9:C9',fmax?{fecha:fmax}:null,{sz:10,h:'center',fmt:F_FECHA}).c('D9',tot.area,{sz:10,fmt:F_2b});
@@ -188,27 +187,32 @@ async function pedidoSemanaXlsx(semana,anio){const{det,tot,fmax,c0}=await armarS
 
 /* ================= menú «Descargar plan Sigatoka» ================= */
 /* ---- ver la semana en pantalla, para hacer captura y mandarla al grupo ---- */
-function verSemana(semana,anio){return armarSemana(semana,anio).then(({det,tot,c0})=>{
+function verSemana(semana,anio){return armarSemana(semana,anio).then(({det,tot,cics})=>{
  const fs=det.filter(d=>d.f);const fechas=fs.map(d=>d.f.fecha).sort();const rango=fechas.length?(fechas[0]===fechas[fechas.length-1]?fdl(fechas[0]):fdl(fechas[0])+' al '+fdl(fechas[fechas.length-1])):'';
- const prod={};for(const d of fs)for(const x of d.slots){const k=x.nombre;prod[k]=prod[k]||{nombre:k,dosis:new Set(),q:0,u:x.col===19?'gl':'lt'};prod[k].q+=x.dosis*d.f.area;prod[k].dosis.add(x.dosis)}
  const n2=v=>Number(v).toLocaleString('es-EC',{minimumFractionDigits:2,maximumFractionDigits:2});
- const html=`<div class="vsHoja"><div class="vsCab"><div><b>VIESFRUT S.A · FRUTESCA</b><span>Pedido de productos para Control Sigatoka</span></div><div class="vsSem">Semana ${+semana} · ${+anio}<small>Ciclo ${esc(c0.ciclo)} · ${esc(rango)}</small></div></div>
- <div class="vsKpi"><div><small>Área total</small><b>${n2(tot.area)} ha</b></div><div><small>Avión</small><b>${n2(tot['Avión']||0)} ha</b></div><div><small>Drone</small><b>${n2(tot.Drone||0)} ha</b></div></div>
- <table class="vsT"><thead><tr><th>N°</th><th class="l">Finca</th><th>Servicio</th><th>Área (ha)</th><th>Fecha</th><th class="l">Productos (dosis/ha)</th></tr></thead><tbody>
- ${fs.map((d,i)=>`<tr><td>${i+1}</td><td class="l"><b>${esc(d.nom)}</b></td><td>${esc(d.f.modo)}</td><td>${n2(d.f.area)}</td><td>${esc(fdl(d.f.fecha))}</td><td class="l">${d.slots.map(x=>esc(x.nombre)+' <b>'+n2(x.dosis)+'</b>').join(' · ')}</td></tr>`).join('')}
- <tr class="vsTot"><td></td><td class="l">TOTAL</td><td></td><td>${n2(tot.area)}</td><td></td><td></td></tr></tbody></table>
- <h4>Cantidades totales</h4><table class="vsT"><thead><tr><th class="l">Producto</th><th>Dosis/ha</th><th>Cantidad</th></tr></thead><tbody>
+ const fd=f=>{const[y,m,d]=String(f).slice(0,10).split('-');return d+'/'+m+'/'+y};
+ /* columnas de productos como la hoja «semana»: siempre fungicidas, bioestimulante, aceite y coadyuvante; micro y foliares si se usan */
+ const COLS=[[9,'Fungicida 1','lt/ha'],[11,'Fungicida 2','lt/ha'],[13,'Bioestimulante','lt/ha'],[15,'Microelemento','lt/ha'],[17,'Microelemento','lt/ha'],[19,'Aceite agrícola','gl/ha'],[21,'Coadyuvante','lt/ha'],[23,'Foliar 1','lt/ha'],[25,'Foliar 2','lt/ha'],[27,'Foliar 3','lt/ha'],[29,'Foliar 4','lt/ha'],[31,'Foliar 5','lt/ha']];
+ const usada=c=>[9,11,13,19,21].includes(c)||fs.some(d=>d.slots.some(x=>x.col===c));const cols=COLS.filter(x=>usada(x[0]));
+ const prod={};for(const d of fs)for(const x of d.slots){const k=x.nombre;prod[k]=prod[k]||{nombre:k,dosis:new Set(),q:0,u:x.col===19?'gl':'lt'};prod[k].q+=x.dosis*d.f.area;prod[k].dosis.add(x.dosis)}
+ const html=`<div class="vsHoja"><div class="vsCab"><div><b>VIESFRUT S.A · FRUTESCA</b><span>Pedido de productos para Control Sigatoka</span></div><div class="vsSem">Semana ${+semana} · ${+anio}<small>${cics.length>1?'Ciclos':'Ciclo'} ${esc(cics.join(' y '))} · ${esc(rango)}</small></div></div>
+ <div class="vsKpi"><div><small>Área total de la semana</small><b>${n2(tot.area)} ha</b></div><div><small>Avión</small><b>${n2(tot['Avión']||0)} ha</b></div><div><small>Drone</small><b>${n2(tot.Drone||0)} ha</b></div></div>
+ <div class="vsScroll"><table class="vsT"><thead><tr><th>N°</th><th class="l">Finca</th><th>Servicio</th><th>Área (ha)</th><th>Sem apl</th><th>Ciclo</th><th>Fecha</th><th>Días ciclo</th>${cols.map(x=>`<th>${x[1]}</th><th class="dos">Dosis<br>${x[2]}</th>`).join('')}</tr></thead><tbody>
+ ${det.map(d=>{const f=d.f;if(!f)return `<tr class="vsNo"><td>${d.n}</td><td class="l">${esc(d.nom)}</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td>${cols.map(()=>'<td>-</td><td class="dos">-</td>').join('')}</tr>`;
+  return `<tr><td>${d.n}</td><td class="l"><b>${esc(d.nom)}</b></td><td>${esc(f.modo)}</td><td>${n2(f.area)}</td><td>${isoWeek(f.fecha)}</td><td>${esc(f.ciclo)}</td><td>${fd(f.fecha)}</td><td>${d.dias==null?'-':d.dias}</td>${cols.map(x=>{const sl=d.slots.find(y=>y.col===x[0]);return sl?`<td>${esc(sl.nombre)}</td><td class="dos">${x[0]===19?Number(sl.dosis).toFixed(1).replace('.',','):n2(sl.dosis)}</td>`:'<td>-</td><td class="dos">-</td>'}).join('')}</tr>`}).join('')}
+ <tr class="vsTot"><td></td><td class="l">TOTAL</td><td></td><td>${n2(tot.area)}</td><td colspan="${4+cols.length*2}"></td></tr></tbody></table></div>
+ <h4>Cantidades totales</h4><table class="vsT vsQ"><thead><tr><th class="l">Producto</th><th>Dosis/ha</th><th>Cantidad</th></tr></thead><tbody>
  ${Object.values(prod).map(x=>`<tr><td class="l"><b>${esc(x.nombre)}</b></td><td>${[...x.dosis].map(n2).join(' / ')} ${x.u}</td><td><b>${n2(x.q)} ${x.u}</b></td></tr>`).join('')}</tbody></table></div>`;
  let o=document.getElementById('vsOver');if(!o){o=document.createElement('div');o.id='vsOver';document.body.appendChild(o)}
  o.innerHTML=`<div class="vsBar"><span>Haga una captura de pantalla y envíela al grupo</span><button type="button" class="btn ghost sm" id="vsCerrar">✕ Cerrar</button></div>${html}`;o.hidden=false;o.scrollTop=0;
  document.getElementById('vsCerrar').onclick=()=>{o.hidden=true}})}
 (function(){const st=document.createElement('style');st.textContent=`#vsOver{position:fixed;inset:0;z-index:9999;background:#eef2ea;overflow:auto;padding:12px;color:#14261a;font-family:Inter,system-ui,sans-serif}#vsOver[hidden]{display:none}
-.vsBar{display:flex;justify-content:space-between;align-items:center;gap:10px;max-width:980px;margin:0 auto 10px;font-size:13px;color:#4b5d50}.vsBar .btn{color:#14261a;border-color:#9fb3a3}
-.vsHoja{max-width:980px;margin:0 auto;background:#fff;border-radius:14px;padding:18px;box-shadow:0 2px 14px rgba(0,0,0,.08)}
+.vsBar{display:flex;justify-content:space-between;align-items:center;gap:10px;max-width:1500px;margin:0 auto 10px;font-size:13px;color:#4b5d50}.vsBar .btn{color:#14261a;border-color:#9fb3a3}
+.vsHoja{max-width:1500px;margin:0 auto;background:#fff;border-radius:14px;padding:18px;box-shadow:0 2px 14px rgba(0,0,0,.08)}
 .vsCab{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;border-bottom:3px solid #70ad47;padding-bottom:10px;margin-bottom:12px}.vsCab b{display:block;font-size:18px}.vsCab span{color:#4b5d50;font-size:13px}
 .vsSem{background:#1d4a2c;color:#fff;border-radius:10px;padding:8px 14px;font-weight:800;font-size:20px;text-align:right}.vsSem small{display:block;font-weight:500;font-size:12px;opacity:.85}
 .vsKpi{display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap}.vsKpi div{flex:1;min-width:120px;background:#e2efda;border-radius:10px;padding:8px 12px}.vsKpi small{display:block;color:#4b5d50;font-size:12px}.vsKpi b{font-size:18px}
-.vsT{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:12px}.vsT th{background:#c5e0b4;padding:7px 6px;font-weight:700}.vsT td{padding:6px;border-bottom:1px solid #e3e9e0;text-align:center}.vsT .l{text-align:left}.vsTot td{background:#fbe5d6;font-weight:800}
+.vsScroll{overflow-x:auto;margin-bottom:12px}.vsT{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:12px;border:1px solid #9fb89a}.vsScroll .vsT{margin-bottom:0}.vsT th{background:#c5e0b4;padding:7px 6px;font-weight:700;border:1px solid #9fb89a;white-space:nowrap}.vsT th.dos{background:#b4c6e7;font-size:12px}.vsT td{padding:6px;border:1px solid #cfdccb;text-align:center;white-space:nowrap}.vsT td.dos{text-align:right}.vsNo td{color:#9aa79c}.vsQ{max-width:620px}.vsT .l{text-align:left}.vsTot td{background:#fbe5d6;font-weight:800}
 #vsOver h4{margin:6px 0 6px;font-size:14px;background:#a9d08e;padding:5px 8px;border-radius:6px}`;document.head.appendChild(st)})();
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('#bVerSem');if(!b)return;
  const w=+(document.querySelector('#selSemN')||{}).value,a=+(document.querySelector('#selAnio')||{}).value;const no=document.getElementById('dlgNo');if(no)no.click();
