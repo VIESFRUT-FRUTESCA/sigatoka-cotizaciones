@@ -100,7 +100,18 @@
     var pp = (CACHE.ppto && CACHE.ppto.rows) || [];
     var cub = (CACHE.ppto && CACHE.ppto.cubiertos) || {};
     var origS = (CACHE.ppto && CACHE.ppto.series) || [];
-    pp.forEach(function (r) { var x = r.slice(); x[0] = idx(origS[r[0]]); rows.push(x); });
+    // de los ciclos que vienen del plan, lo que en el sistema volvió a «programado» (o aún no llega su fecha) no cuenta como real
+    var hoyD = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10), noReal = {};
+    var defs0 = (CACHE.scfg && CACHE.scfg.haciendas) || [];
+    Object.keys(CACHE.ciclos).forEach(function (id) {
+      var c = CACHE.ciclos[id]; if (!c || c.borrado) return; var fu = c.fumigado || {};
+      (c.haciendas || []).forEach(function (h) {
+        var d = defs0.filter(function (x) { return x.n === h.nombre; })[0]; if (!d) return;
+        var pend = [['avion', num(h.hasAvion)], ['dron', num(h.hasDron)]].some(function (m) { if (m[1] <= 0 || !d[m[0]]) return false; var x = fu[d[m[0]]]; return !x || (x.fecha || h.fecha) > hoyD; });
+        if (pend) noReal['Real ' + c.anio + '|' + c.ciclo + '|' + (HAC[h.nombre] || h.nombre)] = 1;
+      });
+    });
+    pp.forEach(function (r) { if (noReal[origS[r[0]] + '|' + r[2] + '|' + r[1]]) return; var x = r.slice(); x[0] = idx(origS[r[0]]); rows.push(x); });
     var sinPrecio = [];
     Object.keys(CACHE.ciclos).sort().forEach(function (id) {
       var c = CACHE.ciclos[id]; if (!c || c.borrado || !REAL[c.estado]) return;

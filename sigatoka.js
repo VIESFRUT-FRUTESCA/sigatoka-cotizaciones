@@ -458,7 +458,7 @@ function vPlan(c){const{out,warn}=filasPlan(c);const ok=['aprobado','excel','fum
  let h=`<section class="card glass excel">${escena('sm')}<div><h2>Plan Sigatoka interno</h2>
  <p class="sub">Ya no se usa el Excel de Dropbox. Al <b>aprobar</b> la gerencia, el ciclo se escribe solo en el plan interno (misma estructura del PLAN SIGATOKA: días del ciclo, área, productos, precio en la semana de aplicación) y la fila queda en <b>azul</b> (programado). «Ya se fumigó» la pone en <b>negro</b> con la fecha real. Siempre es el mismo archivo (no se crean copias) y el dashboard lo muestra al momento. «Descargar plan Sigatoka» baja el plan completo o el pedido de una semana.</p>
  ${!planOn()?`<div class="msg bad">Falta conectar el Dropbox de los Excel (Ajustes, superusuario).</div>`:''}
- <div class="row wrap"><button class="btn ghost big" id="bBajarPlan" type="button">⬇ Descargar plan Sigatoka</button>${ok&&can('compras')?`<button class="btn pri big" id="bLlenar" type="button">⚡ ${ex?'Volver a llenar en el plan':'Llenar en el plan'}</button>`:''}${puedeF?`<button class="btn ok big" id="bFumigo" type="button">✓ Ya se fumigó</button>`:''}<a class="btn ghost big" href="dashboard/">📊 Ver dashboard</a>${!ok?'<span class="chip">Se habilita cuando la gerencia aprueba</span>':''}</div></div></section>`;
+ <div class="row wrap"><button class="btn ghost big" id="bBajarPlan" type="button">⬇ Descargar plan Sigatoka</button>${ok&&can('compras')?`<button class="btn pri big" id="bLlenar" type="button">⚡ ${ex?'Volver a llenar en el plan':'Llenar en el plan'}</button>`:''}${puedeF?`<button class="btn ok big" id="bFumigo" type="button">✓ Ya se fumigó / cambiar</button>`:''}<a class="btn ghost big" href="dashboard/">📊 Ver dashboard</a>${!ok?'<span class="chip">Se habilita cuando la gerencia aprueba</span>':''}</div></div></section>`;
  if(ex)h+=`<section class="card glass"><h2>Último llenado · ${fdt(ex.t)} · ${esc(ex.por||'')}</h2><ul class="log">${(ex.lineas||[]).map(l=>`<li class="${/^ERROR|^AVISO/.test(l)?'bad':''}">${esc(l)}</li>`).join('')}</ul></section>`;
  if(warn.length)h+=`<div class="msg bad">${warn.map(esc).join('<br>')}</div>`;
  h+=`<section class="card glass"><h2>Lo que se escribe en el plan</h2><div class="scroll"><table class="tbl stack"><thead><tr><th class="l">Pestaña</th><th class="l">Tipo</th><th>Ciclo</th><th class="l">Fecha</th><th>Sem.</th><th>Área</th><th class="l">Productos (dosis/ha)</th><th class="l">En el plan</th></tr></thead><tbody>
@@ -699,7 +699,7 @@ function escribirFila(xml,f,lineas,S,opt){opt=opt||{};const modo=opt.modo||'prog
  const R=rows.get(best);let rx=R.x.replace(/\sspans="[^"]*"/,'');const avisos=[];const put=(col,v)=>{const o=setCelda(rx,best,col,v);if(o.err)avisos.push(o.err);else rx=o.x};
  const fc=cell(best,6);const ft=fc&&ftxt(fc.x);let txt;
  if(ft!=null&&/^~?\+?F\d+\+G\d+$/.test(String(ft).replace(/\$/g,''))){const p=fVal(best-1);if(p==null)throw new Error('no se pudo calcular la fecha anterior');const dias=target-p;put(7,dias);txt=`${dias} días de ciclo`}else{put(6,target);txt='fecha escrita'}
- if(opt.soloColor){if(S)rx=pintar(rx,modo,S);lineas.push(`${f.hoja} · fila ${best} · ciclo ${f.ciclo} · fumigado el ${fdl(f.fecha)} (sem ${isoWeek(f.fecha)}, ${txt}) · fila en negro`);avisos.forEach(a=>lineas.push(`AVISO ${f.hoja}: ${a}`));return xml.slice(0,R.s)+rx+xml.slice(R.e)}
+ if(opt.soloColor){if(S)rx=pintar(rx,modo,S);lineas.push(`${f.hoja} · fila ${best} · ciclo ${f.ciclo} · ${modo==='hecho'?'fumigado el':'programado para el'} ${fdl(f.fecha)} (sem ${isoWeek(f.fecha)}, ${txt}) · fila en ${modo==='hecho'?'negro':'azul'}`);avisos.forEach(a=>lineas.push(`AVISO ${f.hoja}: ${a}`));return xml.slice(0,R.s)+rx+xml.slice(R.e)}
  const dc=cell(best,4);const dv=dc&&cVal(dc.x);if(!(dc&&cF(dc.x)&&+dv===+f.area))put(4,+f.area);
  for(let col=8;col<=21;col++)put(col,null);for(let col=23;col<=32;col++)put(col,null);
  const usado={};const puestos=[];for(const p of f.productos){const col=[...(SLOTS[p.cat]||[]),...SLOTS.foliar].find(x=>!usado[x]);if(!col){avisos.push('sin columna libre para '+p.nombre);continue}usado[col]=1;put(col,p.nombre);put(col+1,p.dosis);puestos.push(p.nombre+' '+f1(p.dosis))}
@@ -815,24 +815,26 @@ async function formUsuario(u){const nuevo=!u;const pm=u?permOf(u):{aprobar:true}
 /* ================= ya se fumigó: fila en negro con la fecha real ================= */
 async function marcarPlan(c,sel,lineas){const{out}=filasPlan(c);const path=PLAN_INT;
  for(let intento=0;intento<2;intento++){const X=await abrirXlsx(path);const S=await getS(X);const L=[];let n=0;
-  try{await preciosPlan(X,c,sel.map(s=>{const b=out.find(o=>o.hoja===s.hoja);return b&&Object.assign({},b,{fecha:s.fecha,productos:b.productos.map(p=>Object.assign({},p))})}).filter(Boolean),L)}catch(e){L.push('AVISO precios: '+e.message)}
+  try{await preciosPlan(X,c,sel.filter(s=>(s.modo||'hecho')==='hecho').map(s=>{const b=out.find(o=>o.hoja===s.hoja);return b&&Object.assign({},b,{fecha:s.fecha,productos:b.productos.map(p=>Object.assign({},p))})}).filter(Boolean),L)}catch(e){L.push('AVISO precios: '+e.message)}
   for(const s of sel){const base=out.find(o=>o.hoja===s.hoja);if(!base)continue;const f=Object.assign({},base,{fecha:s.fecha});const sh=X.sheets.find(x=>x.name===f.hoja);if(!sh){L.push(`ERROR ${f.hoja}: no existe la pestaña`);continue}
-   try{const xml=await X.zip.file(sh.file).async('string');X.zip.file(sh.file,escribirFila(xml,f,L,S,{modo:'hecho',soloColor:true}),{createFolders:false});n++;s.ok=true}catch(e){L.push(`ERROR ${f.hoja}: ${e.message}`)}}
+   try{const xml=await X.zip.file(sh.file).async('string');X.zip.file(sh.file,escribirFila(xml,f,L,S,{modo:s.modo||'hecho',soloColor:true}),{createFolders:false});n++;s.ok=true}catch(e){L.push(`ERROR ${f.hoja}: ${e.message}`)}}
   if(!n){lineas.push(...L);return 0}await cerrarTablas(X);quitarCalcChain(X);
   try{await cerrarXlsx(X,path);lineas.push(...L);return n}catch(e){if(e.status===409&&intento===0){sel.forEach(s=>delete s.ok);continue}throw e}}}
-async function yaFumigo(){const c=cur();if(!c||!planOn())return;const{out}=filasPlan(c);const fu=c.fumigado||{};
- const html=`<h3>Ya se fumigó · ciclo ${esc(c.ciclo)}</h3><p class="sub">Marque las haciendas fumigadas y corrija la fecha si fue otro día. Esas filas quedan en negro en el PLAN.</p>
- <div class="fumlist">${out.map((r,i)=>`<label class="fum"><input type="checkbox" data-fi="${i}" ${fu[r.hoja]?'':'checked'}><span><b>${esc(r.hoja)}</b><small>${esc(r.modo)} · ${f1(r.area)} ha${fu[r.hoja]?' · ya marcada':''}</small></span><input type="date" data-fd="${i}" value="${esc((fu[r.hoja]||{}).fecha||r.fecha)}"></label>`).join('')}</div>`;
- if(!(await ask(html,'✓ Marcar como fumigado','ok')))return;
- const sel=out.map((r,i)=>({hoja:r.hoja,fecha:(document.querySelector(`[data-fd="${i}"]`)||{}).value||r.fecha,on:(document.querySelector(`[data-fi="${i}"]`)||{}).checked})).filter(x=>x.on&&x.fecha);
- if(!sel.length)return toast('No marcó ninguna hacienda',true);
- const lineas=[];busy='Marcando lo fumigado en el PLAN SIGATOKA…';render();let n=0;
+async function yaFumigo(){const c=cur();if(!c||!planOn())return;const{out}=filasPlan(c);const fu=c.fumigado||{};const nada=!Object.keys(fu).length;
+ const html=`<h3>Fumigación · ciclo ${esc(c.ciclo)}</h3><p class="sub">Para cada hacienda elija si <b>ya se fumigó</b> (fila en negro) o sigue <b>programada</b> (fila en azul), y corrija la fecha si cambia. Solo se tocan las filas que cambie.</p>
+ <div class="fumlist">${out.map((r,i)=>{const hecho=fu[r.hoja]?true:nada;return `<label class="fum"><select data-fe="${i}"><option value="hecho" ${hecho?'selected':''}>✓ Fumigado</option><option value="prog" ${hecho?'':'selected'}>Programado</option></select><span><b>${esc(r.hoja)}</b><small>${esc(r.modo)} · ${f1(r.area)} ha${fu[r.hoja]?' · fumigado el '+esc(fdl(fu[r.hoja].fecha)):' · programado'}</small></span><input type="date" data-fd="${i}" value="${esc((fu[r.hoja]||{}).fecha||r.fecha)}"></label>`}).join('')}</div>`;
+ if(!(await ask(html,'Guardar','ok')))return;
+ const sel=out.map((r,i)=>{const modo=(document.querySelector(`[data-fe="${i}"]`)||{}).value||'prog',fecha=(document.querySelector(`[data-fd="${i}"]`)||{}).value||r.fecha;const antes=fu[r.hoja];
+  const cambia=modo==='hecho'?(!antes||antes.fecha!==fecha):(!!antes||fecha!==r.fecha);return cambia?{hoja:r.hoja,hacienda:r.hacienda,fecha,modo}:null}).filter(Boolean);
+ if(!sel.length)return toast('No hubo cambios');
+ const lineas=[];busy='Actualizando el plan Sigatoka…';render();let n=0;
  try{n=await marcarPlan(c,sel,lineas)}catch(e){lineas.push('ERROR plan: '+(e.status===409?'el archivo cambió mientras se marcaba; intente otra vez':String(e.message).slice(0,200)))}
- busy='';c.fumigado=c.fumigado||{};for(const s of sel)if(s.ok)c.fumigado[s.hoja]={fecha:s.fecha,t:Date.now(),por:me.nombre};
- const todas=out.every(r=>c.fumigado[r.hoja]);if(todas)c.estado='fumigado';
- c.excel=Object.assign({},c.excel,{lineas:lineas.concat(['— '+fdt(Date.now())+' · marcado como fumigado por '+me.nombre]).concat((c.excel&&c.excel.lineas)||[]).slice(0,60)});
- log(c,`Fumigado: ${sel.filter(s=>s.ok).map(s=>s.hoja+' '+fdl(s.fecha)).join(', ')||'sin cambios'}`);await saveC(c);syncSoon(200);render();
- const err=lineas.some(l=>/^ERROR/.test(l));toast(err?'Hubo problemas: revise el detalle.':todas?'¡Listo! Ciclo fumigado completo: filas en negro.':`Listo: ${n} fila(s) en negro.`,err)}
+ busy='';c.fumigado=c.fumigado||{};
+ for(const x of sel){if(!x.ok)continue;if(x.modo==='hecho')c.fumigado[x.hoja]={fecha:x.fecha,t:Date.now(),por:me.nombre};else{delete c.fumigado[x.hoja];const h=(c.haciendas||[]).find(h=>hacDef(h.nombre).n===x.hacienda);if(h&&x.fecha)h.fecha=x.fecha}}
+ const todas=out.every(r=>c.fumigado[r.hoja]);if(todas)c.estado='fumigado';else if(c.estado==='fumigado')c.estado='excel';
+ c.excel=Object.assign({},c.excel,{lineas:lineas.concat(['— '+fdt(Date.now())+' · fumigación actualizada por '+me.nombre]).concat((c.excel&&c.excel.lineas)||[]).slice(0,60)});
+ const ok=sel.filter(x=>x.ok);log(c,ok.length?ok.map(x=>(x.modo==='hecho'?'Fumigado: ':'Programado: ')+x.hoja+' '+fdl(x.fecha)).join(', '):'Fumigación sin cambios');await saveC(c);syncSoon(200);render();
+ const err=lineas.some(l=>/^ERROR/.test(l));toast(err?'Hubo problemas: revise el detalle.':todas?'¡Listo! Ciclo fumigado completo: filas en negro.':`Listo: ${n} fila(s) actualizadas en el plan.`,err)}
 
 /* ================= exportar cotización ================= */
 async function bajarXlsx(c){await loadJs(LIB.xlsx);const R=filasCot(c).map(r=>r.map(x=>x&&typeof x==='object'?x.v:x));const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(R),`COT. CICLO (${c.ciclo})`);XLSX.writeFile(wb,`COT CICLO ${c.ciclo} ${c.anio}.xlsx`)}

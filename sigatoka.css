@@ -216,7 +216,7 @@ label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-si
 .est.hecho{background:#e9f1ff;color:#0a0f1a}.est.prog{background:rgba(68,114,196,.25);color:#9db8ff}.est.rojo{background:rgba(255,93,115,.15);color:var(--red)}
 .fumlist{display:grid;gap:8px;margin-top:10px;max-height:55vh;overflow:auto}
 label.fum{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;flex-direction:row;padding:10px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--ink)}
-label.fum small{display:block;color:var(--mut);font-weight:500}label.fum input[type=date]{width:auto;min-height:40px}
+label.fum small{display:block;color:var(--mut);font-weight:500}.fum select{width:auto;min-height:40px}label.fum input[type=date]{width:auto;min-height:40px}
 
 /* ---------- excel ---------- */
 .excel{display:grid;grid-template-columns:minmax(200px,300px) 1fr;gap:24px;align-items:center}
