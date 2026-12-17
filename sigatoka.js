@@ -41,14 +41,14 @@ const DB=mkDB('sigatoka-ciclos',1,d=>{d.createObjectStore('kv');d.createObjectSt
 const EVDB=mkDB('evaluaciones-campo',1,d=>{d.createObjectStore('kv');d.createObjectStore('evals',{keyPath:'id'});const f=d.createObjectStore('fotos',{keyPath:'id'});f.createIndex('ev','ev')});
 
 /* ================= valores de partida ================= */
-const ESTADOS={borrador:'Borrador',por_aprobar:'Por aprobar',devuelto:'Devuelto',aprobado:'Aprobado',excel:'Excel lleno',fumigado:'Fumigado'};
-const PASOS=['Recomendación','Precios','Aprobación','Cotización','Excel','Fumigado'];
+const ESTADOS={borrador:'Borrador',por_aprobar:'Por aprobar',devuelto:'Devuelto',aprobado:'Aprobado',excel:'En el plan',fumigado:'Fumigado'};
+const PASOS=['Recomendación','Precios','Aprobación','Cotización','Plan','Fumigado'];
 const pasoDe=c=>!c?0:c.estado==='fumigado'?6:c.estado==='excel'?5:c.estado==='aprobado'?4:c.estado==='por_aprobar'?2:(c.productos||[]).some(p=>p.cat!=='aceite'&&Object.values((c.precios||{})[p.id]||{}).some(v=>v))?2:(c.productos||[]).length?1:0;
 const CATS={fungicida:'Fungicida',bioestimulante:'Bioestimulante',micro:'Microelemento',aceite:'Aceite agrícola',emulsificante:'Emulsificante',foliar:'Foliar'};
 const FUNG='/PRODUCCION E INVENTARIO/INVENTARIO/FUNGICIDAS';
 const SCFG0={
  proveedores:['ICAPAR','FERTISA','AGRIPAC','ECUAQUIMICA','DELMONT','FERPAC'],
- operacion:{avion:11.30,dron:17.00,aceite:8.20},
+ operacion:{avion:11.30,dron:17.00,aceite:8.80},
  planPath:FUNG+'/PLAN SIGATOKA VIESFRUT_2027 real_VA_28ciclos_v4.xlsx',
  cotPath:FUNG+'/Cotizaciones a Proveedores 2026.xlsx',
  respaldos:FUNG+'/ciclos-app/respaldos',
@@ -138,7 +138,7 @@ let syncT=null;const syncSoon=ms=>{clearTimeout(syncT);syncT=setTimeout(()=>sync
 async function syncNow(manual){if(!dbxOn()||DBX.busy||!navigator.onLine){netUI();return}DBX.busy=true;netUI('Sincronizando…');let ch=false;
  try{await pullCfg().catch(()=>{});await syncScfg();await pushCiclos();ch=await pullCiclos();DBX.err='';DBX.last=Date.now();if(manual)toast('Datos al día')}
  catch(e){DBX.err=e.message||'error';if(manual)toast('No se pudo sincronizar: '+String(DBX.err).slice(0,120),true)}
- finally{DBX.busy=false;netUI();if(me&&(ch||manual)){if(!curId||!ciclos[curId])pickDefault();render()}}}
+ finally{DBX.busy=false;netUI();if(me&&can('compras')&&!DBX.err)for(const x of Object.values(ciclos))if(x.estado==='aprobado'&&!x.excel&&!autoPlan[x.id]){autoPlan[x.id]=1;planInterno(x)}if(me&&(ch||manual)){if(!curId||!ciclos[curId])pickDefault();render()}}}
 function netUI(msg){const pend=Object.values(ciclos).filter(c=>c.sync===0).length;
  const t=msg||(!navigator.onLine?'Sin internet'+(pend?` · ${pend} por subir`:''):!dbxOn()?'Sin conectar':DBX.err?'Error de conexión':pend?`${pend} cambio(s) por subir`:'En línea · al día');
  const st=!navigator.onLine||DBX.err?'off':pend||msg?'wait':'on';
@@ -149,12 +149,13 @@ function netUI(msg){const pend=Object.values(ciclos).filter(c=>c.sync===0).lengt
    superusuario conecta una vez en Ajustes. La conexión queda en /sigatoka/config.json para todos los usuarios. */
 const PLAN_KEY='vhgv6sp3wf49lky';
 const PLAN={tok:null,exp:0};
-const planOn=()=>!!(scfg.plan&&scfg.plan.refresh);
+const planOn=()=>true;
+const PLAN_INT='/sigatoka/plan/PLAN SIGATOKA.xlsx';
 const planTok=()=>tokFor(PLAN,scfg.plan.key||PLAN_KEY,scfg.plan.refresh);
 const planHdr=()=>scfg.plan&&scfg.plan.root?{'Dropbox-API-Path-Root':hdrJson({'.tag':'root',root:scfg.plan.root})}:{};
-const planRpc=(ep,body)=>dbxFetch('https://api.dropboxapi.com/2/'+ep,{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},PLAN,planTok,planHdr()).then(r=>r.json());
-async function planDown(path){const r=await dbxFetch('https://content.dropboxapi.com/2/files/download',{headers:{'Dropbox-API-Arg':hdrJson({path})}},PLAN,planTok,planHdr());const meta=JSON.parse(r.headers.get('Dropbox-API-Result')||'{}');return{buf:await r.arrayBuffer(),rev:meta.rev}}
-const planUp=(path,data,rev)=>dbxFetch('https://content.dropboxapi.com/2/files/upload',{headers:{'Content-Type':'application/octet-stream','Dropbox-API-Arg':hdrJson({path,mode:rev?{'.tag':'update',update:rev}:'overwrite',mute:false})},body:data},PLAN,planTok,planHdr()).then(r=>r.json());
+const planRpc=(ep,body)=>dbxRpc(ep,body);
+async function planDown(path){const r=await dbxDown(path);const meta=JSON.parse(r.headers.get('Dropbox-API-Result')||'{}');return{buf:await r.arrayBuffer(),rev:meta.rev}}
+const planUp=(path,data,rev)=>dbxFetch('https://content.dropboxapi.com/2/files/upload',{headers:{'Content-Type':'application/octet-stream','Dropbox-API-Arg':hdrJson({path,mode:rev?{'.tag':'update',update:rev}:'overwrite',mute:true})},body:data}).then(r=>r.json());
 const REDIR=()=>location.origin+location.pathname.replace(/index\.html$/,'');
 async function planConnect(){const key=(($('#aPlanKey')||{}).value||'').trim()||PLAN_KEY;if(!key)return toast('Escriba la clave (App key) de la app de Dropbox con acceso completo',true);
  const v=b64u(crypto.getRandomValues(new Uint8Array(32)));const ch=b64u(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));sessionStorage.setItem('pkce',JSON.stringify({v,key}));
@@ -221,8 +222,8 @@ const editable=c=>!!c&&can('compras')&&(['borrador','devuelto','por_aprobar'].in
 /* el aceite agrícola no se cotiza: lo pone A/A al valor del ciclo (arriba en Precios, por defecto el de Ajustes) */
 const AA='A/A';
 const esAceite=p=>p&&p.cat==='aceite';
-const precioAceite=c=>{const o=c.operacion||{};return num(o.aceite!=null?o.aceite:(scfg.operacion.aceite!=null?scfg.operacion.aceite:8.2))};
-function fijarAceite(c){if(!c||!editable(c))return false;let ch=false;c.operacion=c.operacion||Object.assign({},scfg.operacion);if(c.operacion.aceite==null){c.operacion.aceite=precioAceite(c);ch=true}
+const precioAceite=c=>{const o=c.operacion||{};return num(o.aceite!=null?o.aceite:(scfg.operacion.aceite!=null?scfg.operacion.aceite:8.8))};
+function fijarAceite(c){if(!c||!editable(c))return false;let ch=false;c.operacion=c.operacion||Object.assign({},scfg.operacion);if(c.operacion.aceite==null||num(c.operacion.aceite)===8.2){c.operacion.aceite=c.operacion.aceite==null?precioAceite(c):8.8;ch=true}
  const pa=precioAceite(c);for(const p of c.productos||[]){if(!esAceite(p))continue;const g=(c.ganador=c.ganador||{})[p.id];if(g&&g!==AA&&editId===c.id)continue;
   const pr=(c.precios=c.precios||{})[p.id]=c.precios[p.id]||{};if(pr[AA]!==pa){pr[AA]=pa;ch=true}if(g!==AA){c.ganador[p.id]=AA;ch=true}}return ch}
 function pickDefault(){const L=Object.values(ciclos).filter(c=>!c.borrado).sort(ordC);const p=can('aprobar')&&!can('compras')&&L.find(c=>c.estado==='por_aprobar');curId=(p||L[0]||{}).id||null}
@@ -239,7 +240,7 @@ const ICO={
  cotizacion:'<path d="M4 4h16v16H4zM4 9h16M4 14h16M9 9v11M15 9v11"/>',
  plan:'<path d="M4 3h11l5 5v13H4zM8 13l2.5 3L16 10"/>',
  ajustes:'<path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zm8.6-3.5l1.9-1.5-2-3.4-2.3.8a7 7 0 0 0-1.7-1L16 4.5h-4l-.5 2.4a7 7 0 0 0-1.7 1l-2.3-.8-2 3.4 1.9 1.5a7 7 0 0 0 0 2l-1.9 1.5 2 3.4 2.3-.8c.5.4 1.1.7 1.7 1l.5 2.4h4l.5-2.4c.6-.3 1.2-.6 1.7-1l2.3.8 2-3.4-1.9-1.5a7 7 0 0 0 0-2z"/>'};
-const VIEWS=[['inicio','Inicio','ver*'],['recomendacion','Recomendación','ver*'],['precios','Precios','ver*'],['aprobar','Aprobación','ver*'],['cotizacion','Cotización','ver*'],['plan','Excel','ver*'],['ajustes','Ajustes','super']];
+const VIEWS=[['inicio','Inicio','ver*'],['recomendacion','Recomendación','ver*'],['precios','Precios','ver*'],['aprobar','Aprobación','ver*'],['cotizacion','Cotización','ver*'],['plan','Plan','ver*'],['ajustes','Ajustes','super']];
 const soloGer=()=>!!me&&!me.super&&can('aprobar')&&!can('compras');
 const GERV=['inicio','aprobar','cotizacion'];
 const canV=(p,k)=>(p==='super'?can('super'):tienePerm(me))&&(!k||!soloGer()||GERV.includes(k));
@@ -417,7 +418,7 @@ function vAprobar(c){const k=calc(c);const PV=c.proveedores||[];const puede=(can
   <ul class="rlist">${rl.map(p=>`<li><b>${esc(p.nombre)}</b><span class="pvb">${esc(R[p.id].pv)}</span><em>${esc(R[p.id].motivo)}</em></li>`).join('')}</ul>
   ${puede?`<div class="row end"><button class="btn ${igual?'ghost':'ok'}" id="bAplicarReco" type="button" ${igual?'disabled':''}>${igual?'✓ Elección igual a la recomendación':'Elegir lo recomendado'}</button></div>`:''}</section>`;
  h+=`<div class="pgrid">${c.productos.map(p=>{const vals=PV.map(pv=>k.price(p.id,pv)).filter(x=>x>0);const lo=vals.length?Math.min(...vals):0;
-  if(esAceite(p)&&g[p.id]===AA)return `<section class="pcard glass"><header><b>${esc(p.nombre)}</b><small>Aceite agrícola</small><span>${f2(k.tot[p.id].all)} ${esc(p.u)}</span></header><div class="opts"><div class="opt sel"><b>${AA}</b><span>${usd(k.winP(p.id))} c/u</span><em>${usd(k.winP(p.id)*k.tot[p.id].all)}</em><small class="cd">Valor del ciclo, no se cotiza</small></div></div></section>`;
+  if(esAceite(p)&&g[p.id]===AA)return `<section class="pcard glass"><header><b>${esc(p.nombre)}</b><small>Aceite agrícola</small><span>${f2(k.tot[p.id].all)} ${esc(p.u)}</span></header><div class="opts"><div class="opt sel"><b>${AA}</b><span>${usd(k.winP(p.id))} c/u</span><em>${usd(k.winP(p.id)*k.tot[p.id].all)}</em><small class="cd">No se cotiza: se compra con el servicio de fumigación</small></div></div></section>`;
   return `<section class="pcard glass"><header><b>${esc(p.nombre)}</b><small>${esc(p.ing)}</small><span>${f2(k.tot[p.id].all)} ${esc(p.u)}</span></header><div class="opts">
   ${PV.map(pv=>{const pr=k.price(p.id,pv);if(!pr)return '';const s=g[p.id]===pv;return `<button type="button" class="opt ${s?'sel':''}" data-gan="${esc(p.id)}|${esc(pv)}" ${puede?'':'disabled'}><b>${esc(pv)}</b><span>${usd(pr)} c/u</span><em>${usd(pr*k.tot[p.id].all)}</em>${(d=>[num(d.plazo)?d.plazo+' días crédito':'Contado',num(d.desc)?d.desc+'% desc.':'',d.ben].filter(Boolean).map(x=>`<small class="cd">${esc(x)}</small>`).join(''))(condOf(c,pv))}<span class="tags">${R[p.id]&&R[p.id].pv===pv?'<i class="tag r">★ Recomendado</i>':''}${pr===lo&&vals.length>1?'<i class="tag">Más barato</i>':''}${(c.sugerido||{})[p.id]===pv?'<i class="tag s">Sugerido</i>':''}</span></button>`}).join('')||'<span class="sub">Sin precios</span>'}</div></section>`}).join('')}</div>
  <div class="kpis"><div class="kpi"><small>Productos con lo elegido</small><b>${usd0(tot)}</b></div><div class="kpi acc"><small>Costo Sigatoka / ha</small><b>${usd(k.haSg)}</b></div><div class="kpi"><small>Costo del ciclo</small><b>${usd0(k.total)}</b></div></div>`;
@@ -429,8 +430,8 @@ function vAprobar(c){const k=calc(c);const PV=c.proveedores||[];const puede=(can
 function vCot(c){const k=calc(c);const P=c.productos||[];const g=c.ganador||{};
  if(!P.length)return '<div class="msg">Sin productos.</div>';
  if(!P.every(p=>g[p.id]))return '<div class="msg">La cotización se llena sola cuando la gerencia aprueba un proveedor para cada producto.</div>';
- const av=P.filter(p=>p.avion),dr=P.filter(p=>p.dron);const hd=c.haciendas;const sumCol=(p,m)=>hd.reduce((a,h)=>a+k.q(h,p,m),0);
- const col=(p,m)=>`<th class="${m==='avion'?'av':'dr'}"><small>${esc(p.ing)}</small>${esc(p.nombre)}<small>${esc(g[p.id])} · ${usd(k.winP(p.id))}</small><small>${esc(p.u)} ${f2(num(p.dosis))}</small></th>`;
+ const av=P.filter(p=>p.avion).sort((a,b)=>esAceite(a)-esAceite(b)),dr=P.filter(p=>p.dron).sort((a,b)=>esAceite(a)-esAceite(b));const hd=c.haciendas;const sumCol=(p,m)=>hd.reduce((a,h)=>a+k.q(h,p,m),0);
+ const col=(p,m)=>`<th class="${m==='avion'?'av':'dr'}"><small>${esc(p.ing)}</small>${esc(p.nombre)}<small>${esAceite(p)?'Con el servicio de fumigación':esc(g[p.id])} · ${usd(k.winP(p.id))}</small><small>${esc(p.u)} ${f2(num(p.dosis))}</small></th>`;
  let h=`<div class="kpis"><div class="kpi"><small>Costo total del ciclo</small><b>${usd0(k.total)}</b></div><div class="kpi acc"><small>Costo Sigatoka / ha</small><b>${usd(k.haSg)}</b></div><div class="kpi"><small>Hectáreas</small><b>${f1(k.has.tot)}</b><em>${f1(k.has.av)} avión · ${f1(k.has.dr)} dron</em></div></div>
  <section class="card glass"><h2>VIESFRUT S.A. · FRUTESCA — Sigatoka ciclo ${esc(c.ciclo)} · ${esc(c.anio)}</h2><div class="scroll"><table class="tbl num"><thead><tr><th class="l" rowspan="2">Hacienda</th><th rowspan="2">Área</th><th rowspan="2">Dron</th><th rowspan="2">Avión</th>${av.length?`<th class="av" colspan="${av.length+1}">Aplicación con avión</th>`:''}${dr.length?`<th class="dr" colspan="${dr.length+1}">Aplicación con dron</th>`:''}<th rowspan="2">Costo Sigatoka</th><th rowspan="2">$/ha</th><th rowspan="2">Foliares</th><th rowspan="2">Costo total</th></tr>
  <tr>${av.map(p=>col(p,'avion')).join('')}${av.length?`<th class="av">Vuelo<small>${usd(c.operacion.avion)}/ha</small></th>`:''}${dr.map(p=>col(p,'dron')).join('')}${dr.length?`<th class="dr">Vuelo<small>${usd(c.operacion.dron)}/ha</small></th>`:''}</tr></thead><tbody>
@@ -443,7 +444,7 @@ function vCot(c){const k=calc(c);const P=c.productos||[];const g=c.ganador||{};
  </tbody></table></div></section>`;
  const emps=[...new Set(scfg.haciendas.map(x=>x.emp))];const ed=can('compras');
  h+=`<section class="card glass"><h2>Compras por empresa</h2><div class="scroll"><table class="tbl num stack"><thead><tr><th class="l">Producto</th><th class="l">Empresa</th><th class="l">Proveedor</th><th>Necesidad</th><th>Saldo en BC</th><th>Presentación</th><th>A comprar</th><th>Valor</th></tr></thead><tbody>
- ${P.flatMap(p=>emps.map(e=>{const nec=k.tot[p.id].emp[e]||0;if(!nec)return '';const sal=num(((c.saldos||{})[p.id]||{})[e]);const pres=num((c.presentacion||{})[p.id])||1;const cmp=Math.max(0,Math.ceil(aPedir(c,k,p,e)/pres-1e-9)*pres);
+ ${P.filter(p=>!esAceite(p)).flatMap(p=>emps.map(e=>{const nec=k.tot[p.id].emp[e]||0;if(!nec)return '';const sal=num(((c.saldos||{})[p.id]||{})[e]);const pres=num((c.presentacion||{})[p.id])||1;const cmp=Math.max(0,Math.ceil(aPedir(c,k,p,e)/pres-1e-9)*pres);
   return `<tr><td class="l"><b>${esc(p.nombre)}</b></td><td class="l">${esc(e)}</td><td class="l">${esc(g[p.id])}</td><td>${f2(nec)} ${esc(p.u)}</td><td><input data-saldo="${esc(p.id)}|${esc(e)}" inputmode="decimal" value="${sal||''}" ${ed?'':'disabled'}></td><td><input data-pres="${esc(p.id)}" inputmode="decimal" value="${num((c.presentacion||{})[p.id])||''}" placeholder="1" ${ed?'':'disabled'}></td><td><b>${f2(cmp)}</b></td><td>${usd(cmp*k.winP(p.id))}</td></tr>`})).join('')}</tbody></table></div></section>
  <div class="row end"><button class="btn ghost" id="bXlsx" type="button">Descargar cotización (Excel)</button>${c.estado==='aprobado'&&can('compras')?'<a class="btn pri" href="#plan">Llenar Excel →</a>':''}</div>`;
  return h}
@@ -454,13 +455,13 @@ function filasPlan(c){const out=[],warn=[];
    out.push({hoja,hacienda:d.n,modo:m==='avion'?'Avión':'Drone',area,fecha:h.fecha||c.fecha,ciclo:num(c.ciclo),productos:c.productos.filter(p=>p[m]&&num(p.dosis)).map(p=>({pid:p.id,cat:p.cat,nombre:p.plan||p.nombre,dosis:num(p.dosis)}))})}}
  return{out,warn}}
 function vPlan(c){const{out,warn}=filasPlan(c);const ok=['aprobado','excel','fumigado'].includes(c.estado);const ex=c.excel;const fu=c.fumigado||{};const puedeF=['excel','fumigado'].includes(c.estado)&&can('compras');
- let h=`<section class="card glass excel">${escena('sm')}<div><h2>Llenar los Excel en Dropbox</h2>
- <p class="sub">«Llenar Excel» escribe el ciclo en cada pestaña de <b>${esc(scfg.planPath.split('/').pop())}</b> (días del ciclo, área y productos), pone el precio elegido de cada producto, del vuelo y del aceite en la hoja de precios del año, en la semana de aplicación (lo que usa el dashboard), y deja la fila en el color de programado; agrega la hoja <b>COT. CICLO (${esc(c.ciclo)})</b> en <b>${esc(scfg.cotPath.split('/').pop())}</b>. «Ya se fumigó» pone en negro la fila de cada hacienda fumigada, con la fecha real. Antes de cada cambio se guarda un respaldo.</p>
+ let h=`<section class="card glass excel">${escena('sm')}<div><h2>Plan Sigatoka interno</h2>
+ <p class="sub">Ya no se usa el Excel de Dropbox. Al <b>aprobar</b> la gerencia, el ciclo se escribe solo en el plan interno (misma estructura del PLAN SIGATOKA: días del ciclo, área, productos, precio en la semana de aplicación) y la fila queda en <b>azul</b> (programado). «Ya se fumigó» la pone en <b>negro</b> con la fecha real. Siempre es el mismo archivo (no se crean copias) y el dashboard lo muestra al momento. «Descargar plan Sigatoka» baja el plan completo o el pedido de una semana.</p>
  ${!planOn()?`<div class="msg bad">Falta conectar el Dropbox de los Excel (Ajustes, superusuario).</div>`:''}
- <div class="row wrap">${ok&&can('compras')?`<button class="btn pri big" id="bLlenar" type="button" ${planOn()?'':'disabled'}>⚡ ${ex?'Volver a llenar Excel':'Llenar Excel'}</button>`:''}${puedeF?`<button class="btn ok big" id="bFumigo" type="button" ${planOn()?'':'disabled'}>✓ Ya se fumigó</button>`:''}${!ok?'<span class="chip">Se habilita cuando la gerencia aprueba</span>':''}</div></div></section>`;
+ <div class="row wrap"><button class="btn ghost big" id="bBajarPlan" type="button">⬇ Descargar plan Sigatoka</button>${ok&&can('compras')?`<button class="btn pri big" id="bLlenar" type="button">⚡ ${ex?'Volver a llenar en el plan':'Llenar en el plan'}</button>`:''}${puedeF?`<button class="btn ok big" id="bFumigo" type="button">✓ Ya se fumigó</button>`:''}<a class="btn ghost big" href="dashboard/">📊 Ver dashboard</a>${!ok?'<span class="chip">Se habilita cuando la gerencia aprueba</span>':''}</div></div></section>`;
  if(ex)h+=`<section class="card glass"><h2>Último llenado · ${fdt(ex.t)} · ${esc(ex.por||'')}</h2><ul class="log">${(ex.lineas||[]).map(l=>`<li class="${/^ERROR|^AVISO/.test(l)?'bad':''}">${esc(l)}</li>`).join('')}</ul></section>`;
  if(warn.length)h+=`<div class="msg bad">${warn.map(esc).join('<br>')}</div>`;
- h+=`<section class="card glass"><h2>Lo que se escribe en el plan</h2><div class="scroll"><table class="tbl stack"><thead><tr><th class="l">Pestaña</th><th class="l">Tipo</th><th>Ciclo</th><th class="l">Fecha</th><th>Sem.</th><th>Área</th><th class="l">Productos (dosis/ha)</th><th class="l">En el Excel</th></tr></thead><tbody>
+ h+=`<section class="card glass"><h2>Lo que se escribe en el plan</h2><div class="scroll"><table class="tbl stack"><thead><tr><th class="l">Pestaña</th><th class="l">Tipo</th><th>Ciclo</th><th class="l">Fecha</th><th>Sem.</th><th>Área</th><th class="l">Productos (dosis/ha)</th><th class="l">En el plan</th></tr></thead><tbody>
  ${out.map(r=>`<tr><td class="l"><b>${esc(r.hoja)}</b></td><td class="l">${esc(r.modo)}</td><td>${esc(r.ciclo)}</td><td class="l">${esc(fdl(r.fecha))}</td><td>${esc(isoWeek(r.fecha))}</td><td>${f2(r.area)}</td><td class="l wrap">${r.productos.map(p=>esc(p.nombre)+' '+f2(p.dosis)).join(' · ')}</td><td class="l">${fu[r.hoja]?`<span class="est hecho">✓ Fumigado ${esc(fdl(fu[r.hoja].fecha))}</span>`:ex&&ex.ok?'<span class="est prog">Programado</span>':'<span class="est rojo">Estimado</span>'}</td></tr>`).join('')}</tbody></table></div></section>`;
  if((c.historial||[]).length)h+=`<section class="card glass"><h2>Historial del ciclo</h2><ul class="log">${c.historial.slice().reverse().map(x=>`<li><b>${fdt(x.t)}</b> · ${esc(x.u)} — ${esc(x.txt)}</li>`).join('')}</ul></section>`;
  return h}
@@ -479,7 +480,7 @@ function vAjustes(){const usAll=cfg.users.filter(u=>u.act!==false).sort((a,b)=>S
   ${scfg.proveedores.map((pv,i)=>`<tr><td class="l"><input class="t" data-aprov="${i}" value="${esc(pv)}"></td><td><input data-aplazo="${esc(pv)}" inputmode="numeric" value="${num(((scfg.provCond||{})[pv]||{}).plazo)||''}" placeholder="contado"></td><td class="l"><input class="t" type="email" multiple data-amail="${esc(pv)}" value="${esc(((scfg.provCond||{})[pv]||{}).email||'')}" placeholder="ventas@proveedor.com" autocapitalize="none"></td><td><button class="x" data-adelprov="${i}" type="button" aria-label="Quitar proveedor">×</button></td></tr>`).join('')}</tbody></table></div>
   <div class="row"><button class="btn ghost sm" id="bAddProvA" type="button">+ Proveedor</button></div></section>
  <section class="card glass"><h2>Valores por defecto de cada ciclo</h2>
-  <div class="row wrap"><label class="sm">Vuelo avión $/ha<input id="aOpA" inputmode="decimal" value="${esc(scfg.operacion.avion)}"></label><label class="sm">Vuelo dron $/ha<input id="aOpD" inputmode="decimal" value="${esc(scfg.operacion.dron)}"></label><label class="sm">Aceite A/A $/GL<input id="aOpAc" inputmode="decimal" value="${esc(scfg.operacion.aceite!=null?scfg.operacion.aceite:8.2)}"></label><label class="sm">Costo del dinero % mensual<input id="aTasa" inputmode="decimal" value="${esc(tasa())}"></label></div></section>
+  <div class="row wrap"><label class="sm">Vuelo avión $/ha<input id="aOpA" inputmode="decimal" value="${esc(scfg.operacion.avion)}"></label><label class="sm">Vuelo dron $/ha<input id="aOpD" inputmode="decimal" value="${esc(scfg.operacion.dron)}"></label><label class="sm">Aceite A/A $/GL<input id="aOpAc" inputmode="decimal" value="${esc(scfg.operacion.aceite!=null?scfg.operacion.aceite:8.8)}"></label><label class="sm">Costo del dinero % mensual<input id="aTasa" inputmode="decimal" value="${esc(tasa())}"></label></div></section>
  <section class="card glass"><h2>Haciendas y pestañas del plan</h2><div class="scroll"><table class="tbl"><thead><tr><th class="l">Hacienda</th><th class="l">Empresa</th><th class="l">Pestaña avión</th><th class="l">Pestaña dron</th><th></th></tr></thead><tbody>
  ${scfg.haciendas.map((h,i)=>`<tr data-ch="${i}"><td class="l"><input class="t" data-f="n" value="${esc(h.n)}"></td><td class="l"><input class="t" data-f="emp" value="${esc(h.emp)}"></td><td class="l"><input class="t" data-f="avion" value="${esc(h.avion)}"></td><td class="l"><input class="t" data-f="dron" value="${esc(h.dron)}"></td><td><button class="x" data-delch="${i}" type="button" aria-label="Quitar">×</button></td></tr>`).join('')}</tbody></table></div>
  <button class="btn ghost sm" id="bAddCH" type="button">+ Hacienda</button></section>
@@ -705,14 +706,14 @@ function escribirFila(xml,f,lineas,S,opt){opt=opt||{};const modo=opt.modo||'prog
  if(S)rx=pintar(rx,modo,S);
  lineas.push(`${f.hoja} · fila ${best} · ciclo ${f.ciclo} · ${fdl(f.fecha)} (sem ${isoWeek(f.fecha)}, ${txt}) · ${f1(f.area)} ha · ${puestos.join(', ')}`);avisos.forEach(a=>lineas.push(`AVISO ${f.hoja}: ${a}`));
  return xml.slice(0,R.s)+rx+xml.slice(R.e)}
-async function llenarPlan(c,lineas){const{out,warn}=filasPlan(c);warn.forEach(w=>lineas.push('AVISO '+w));const path=scfg.planPath;
+async function llenarPlan(c,lineas){const{out,warn}=filasPlan(c);warn.forEach(w=>lineas.push('AVISO '+w));const path=PLAN_INT;
  for(let intento=0;intento<2;intento++){const X=await abrirXlsx(path);const S=await getS(X);const L=[];let n=0;const fu=c.fumigado||{};
   const filas=out.map(f=>Object.assign({},f,{productos:f.productos.map(p=>Object.assign({},p))},fu[f.hoja]?{fecha:fu[f.hoja].fecha}:{}));
   try{await preciosPlan(X,c,filas,L)}catch(e){L.push('AVISO precios: '+e.message)}
   for(const f of filas){const sh=X.sheets.find(s=>s.name===f.hoja);if(!sh){L.push(`ERROR ${f.hoja}: no existe la pestaña`);continue}
    try{const xml=await X.zip.file(sh.file).async('string');X.zip.file(sh.file,escribirFila(xml,f,L,S,{modo:fu[f.hoja]?'hecho':'prog'}),{createFolders:false});n++}catch(e){L.push(`ERROR ${f.hoja}: ${e.message}`)}}
   if(!n){lineas.push(...L);return 0}await cerrarTablas(X);quitarCalcChain(X);
-  try{await respaldar(path);await cerrarXlsx(X,path);lineas.push(...L);return n}catch(e){if(e.status===409&&intento===0)continue;throw e}}}
+  try{await cerrarXlsx(X,path);lineas.push(...L);return n}catch(e){if(e.status===409&&intento===0)continue;throw e}}}
 async function respaldar(path){const ts=new Date().toISOString().replace(/[-:]/g,'').slice(0,15);const nm=path.split('/').pop().replace(/\.xlsx$/i,'');
  try{await planRpc('files/copy_v2',{from_path:path,to_path:`${scfg.respaldos}/${nm} ${ts}.xlsx`,autorename:true})}catch(e){throw new Error('No se pudo guardar el respaldo: '+String(e.message).slice(0,120))}}
 /* hoja COT. CICLO (n) en Cotizaciones a Proveedores */
@@ -759,6 +760,16 @@ async function llenarCot(c,lineas){const path=scfg.cotPath;
    let r=1;while(new RegExp(`Id="rId${r}"`).test(X.rels))r++;X.rels=X.rels.replace('</Relationships>',()=>`<Relationship Id="rId${r}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${k}.xml"/></Relationships>`);
    const sid=Math.max(...X.sheets.map(s=>s.sid))+1;X.wb=X.wb.replace('</sheets>',()=>`<sheet name="${xesc(name)}" sheetId="${sid}" r:id="rId${r}"/></sheets>`)}
   try{await respaldar(path);await cerrarXlsx(X,path);lineas.push(`Cotizaciones a Proveedores: hoja «${name}» ${sh?'actualizada':'agregada'}`);return}catch(e){if(e.status===409&&intento===0)continue;throw e}}}
+let intQ=Promise.resolve();const autoPlan={};
+/* Llena el plan interno con el ciclo (fila en azul = programado). Se llama sola al aprobar. */
+function planInterno(c,manual){const p=intQ.then(async()=>{const lineas=[];let n=0;netUI('Llenando el plan interno…');
+ try{n=await llenarPlan(c,lineas)}catch(e){lineas.push('ERROR plan interno: '+(e.status===409?'el plan cambió mientras se llenaba; intente otra vez':String(e.message).slice(0,200)))}
+ const ok=n>0&&!lineas.some(l=>/^ERROR/.test(l));c.excel={t:Date.now(),por:me?me.nombre:'',ok,lineas};if(ok&&c.estado==='aprobado')c.estado='excel';
+ log(c,ok?'Plan interno lleno (programado, azul)':'Plan interno con errores');await saveC(c);syncSoon(200);netUI();render();
+ const nf=Object.keys(c.fumigado||{}).length;if(manual||!ok)toast(ok?`Verificado: ${n} fila(s) del ciclo ${c.ciclo} en el plan, semana ${isoWeek(c.fecha)}, en azul${nf?` (${nf} fumigada(s) en negro)`:''}. Mismo archivo, sin copias.`:'Hubo problemas al llenar el plan interno: revise el detalle.',!ok)});intQ=p.catch(()=>{});return p}
+async function bajarPlan(){toast('Descargando el plan…');try{const r=await dbxDown(PLAN_INT);const b=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(b);
+ a.download='PLAN SIGATOKA VIESFRUT '+new Date().toISOString().slice(0,10)+'.xlsx';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
+ catch(e){toast('No se pudo descargar: '+String(e.message).slice(0,120),true)}}
 async function llenarExcel(){const c=cur();if(!c||!planOn())return;if(!(await ask(`<h3>Llenar Excel · ciclo ${esc(c.ciclo)}</h3><p>Se escribirá el ciclo en todas las pestañas del <b>PLAN SIGATOKA</b> y la hoja <b>COT. CICLO (${esc(c.ciclo)})</b> en <b>Cotizaciones a Proveedores</b>. Antes se guarda un respaldo de cada archivo.</p><p class="sub">Si alguien tiene el Excel abierto, que lo cierre sin guardar cambios en esas filas.</p>`,'⚡ Llenar ahora')))return;
  const lineas=[];let ok=true;busy='Llenando el PLAN SIGATOKA…';render();
  try{const n=await llenarPlan(c,lineas);if(!n)ok=false}catch(e){ok=false;lineas.push('ERROR plan: '+(e.status===409?'el archivo cambió mientras se llenaba; intente otra vez':String(e.message).slice(0,200)))}
@@ -802,13 +813,13 @@ async function formUsuario(u){const nuevo=!u;const pm=u?permOf(u):{aprobar:true}
  catch(e){busy='';render();toast('No se pudo guardar: '+String(e.message).slice(0,140),true)}}
 
 /* ================= ya se fumigó: fila en negro con la fecha real ================= */
-async function marcarPlan(c,sel,lineas){const{out}=filasPlan(c);const path=scfg.planPath;
+async function marcarPlan(c,sel,lineas){const{out}=filasPlan(c);const path=PLAN_INT;
  for(let intento=0;intento<2;intento++){const X=await abrirXlsx(path);const S=await getS(X);const L=[];let n=0;
   try{await preciosPlan(X,c,sel.map(s=>{const b=out.find(o=>o.hoja===s.hoja);return b&&Object.assign({},b,{fecha:s.fecha,productos:b.productos.map(p=>Object.assign({},p))})}).filter(Boolean),L)}catch(e){L.push('AVISO precios: '+e.message)}
   for(const s of sel){const base=out.find(o=>o.hoja===s.hoja);if(!base)continue;const f=Object.assign({},base,{fecha:s.fecha});const sh=X.sheets.find(x=>x.name===f.hoja);if(!sh){L.push(`ERROR ${f.hoja}: no existe la pestaña`);continue}
    try{const xml=await X.zip.file(sh.file).async('string');X.zip.file(sh.file,escribirFila(xml,f,L,S,{modo:'hecho',soloColor:true}),{createFolders:false});n++;s.ok=true}catch(e){L.push(`ERROR ${f.hoja}: ${e.message}`)}}
   if(!n){lineas.push(...L);return 0}await cerrarTablas(X);quitarCalcChain(X);
-  try{await respaldar(path);await cerrarXlsx(X,path);lineas.push(...L);return n}catch(e){if(e.status===409&&intento===0){sel.forEach(s=>delete s.ok);continue}throw e}}}
+  try{await cerrarXlsx(X,path);lineas.push(...L);return n}catch(e){if(e.status===409&&intento===0){sel.forEach(s=>delete s.ok);continue}throw e}}}
 async function yaFumigo(){const c=cur();if(!c||!planOn())return;const{out}=filasPlan(c);const fu=c.fumigado||{};
  const html=`<h3>Ya se fumigó · ciclo ${esc(c.ciclo)}</h3><p class="sub">Marque las haciendas fumigadas y corrija la fecha si fue otro día. Esas filas quedan en negro en el PLAN.</p>
  <div class="fumlist">${out.map((r,i)=>`<label class="fum"><input type="checkbox" data-fi="${i}" ${fu[r.hoja]?'':'checked'}><span><b>${esc(r.hoja)}</b><small>${esc(r.modo)} · ${f1(r.area)} ha${fu[r.hoja]?' · ya marcada':''}</small></span><input type="date" data-fd="${i}" value="${esc((fu[r.hoja]||{}).fecha||r.fecha)}"></label>`).join('')}</div>`;
@@ -865,12 +876,13 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button,td.
  if(t.id==='bCopiaLink'){try{await navigator.clipboard.writeText(linkGer());toast('Enlace copiado')}catch(e){toast(linkGer())}return}
  if(t.dataset.gan){const[pid,pv]=t.dataset.gan.split('|');c.ganador=c.ganador||{};c.ganador[pid]=pv;await saveC(c);render();return}
  if(t.id==='bAprobar'){const k=calc(c);if(!(await ask(`<h3>Aprobar ciclo ${esc(c.ciclo)}</h3><p>${c.productos.map(p=>`${esc(p.nombre)}: <b>${esc(c.ganador[p.id])}</b>`).join('<br>')}</p><p>Costo del ciclo <b>${usd(k.total)}</b> · Sigatoka <b>${usd(k.haSg)}/ha</b></p>`,'✓ Aprobar','ok')))return;
-  c.estado='aprobado';c.aprobadoPor=me.nombre;c.aprobadoEn=Date.now();log(c,'Aprobado');await saveC(c);syncSoon(100);toast('Aprobado. La cotización quedó llena.');location.hash='cotizacion';return}
+  c.estado='aprobado';c.aprobadoPor=me.nombre;c.aprobadoEn=Date.now();log(c,'Aprobado');await saveC(c);syncSoon(100);planInterno(c);toast('Aprobado. La cotización quedó llena.');location.hash='cotizacion';return}
  if(t.id==='bDevolver'){if(!(await ask('<h3>Devolver a compras</h3><textarea id="tNota" rows="3" placeholder="Qué hay que revisar"></textarea>','Devolver','bad')))return;c.notaGerencia=($('#tNota')||{}).value||'';c.estado='devuelto';log(c,'Devuelto: '+c.notaGerencia);await saveC(c);syncSoon(100);render();return}
  if(t.id==='bReabrir'){if(!(await ask('<p>¿Reabrir? Vuelve a «Por aprobar». Si ya se llenó el Excel, al llenarlo otra vez se sobrescriben esas filas.</p>','Reabrir')))return;c.estado='por_aprobar';c.aprobadoPor=null;c.aprobadoEn=null;log(c,'Reabierto');await saveC(c);render();return}
- if(t.id==='bLlenar'){llenarExcel();return}
+ if(t.id==='bLlenar'){planInterno(c,true);return}
+ if(t.id==='bBajarPlan'){abrirDescarga();return}
  if(t.id==='bFumigo'){yaFumigo();return}
- if(t.id==='bXlsx'){bajarXlsx(c).catch(x=>toast(x.message,true));return}
+ if(t.id==='bXlsx'){cotizacionXlsx(c).catch(x=>toast(x.message,true));return}
  if(t.id==='bPlanCon'){planConnect();return}
  if(t.id==='bAddCH'){scfg.haciendas.push({n:'',emp:'VIESFRUT',avion:'',dron:''});touchScfg();render();return}
  if(t.dataset.delch){scfg.haciendas.splice(+t.dataset.delch,1);touchScfg();render();return}

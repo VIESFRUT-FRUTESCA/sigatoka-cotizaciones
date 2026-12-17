@@ -1,11 +1,10 @@
-/* PRUEBA: el mismo dashboard del Programa de Sigatoka, pero con los datos del sistema Sigatoka Cotizaciones
+/* El mismo dashboard del Programa de Sigatoka, pero con los datos del sistema Sigatoka Cotizaciones
  * (ciclos guardados en Dropbox por la app) en lugar del Excel PLAN SIGATOKA.
  * No escribe nada: ni en el Excel, ni en el dashboard original, ni en los ciclos.
- * Usa los datos de la PRUEBA (/sigatoka-prueba): los ciclos que ya estaban en el PLAN SIGATOKA salen tal cual
- * (/sigatoka-prueba/plan/dashboard-base.json, mismos registros que mostraba el dashboard); los ciclos nuevos salen del sistema. */
+ * Usa los datos del sistema (/sigatoka): los ciclos que ya estaban en el PLAN SIGATOKA salen tal cual
+ * (/sigatoka/plan/dashboard-base.json, mismos registros que mostraba el dashboard); los ciclos nuevos salen del sistema. */
 (function () {
   'use strict';
-  var GAS = 'https://script.google.com/macros/s/AKfycbwCSa-vVzAMNuz663T_N7N73PUQdQeyaPgheiiDUUDCxT3WEuRkwoLT8rwfeAuaZf-m/exec';
   var DBX_KEY = 'op9snb8kuor4s1r';
   // Nombre de cada hacienda como aparece en el dashboard actual
   var HAC = { 'PORVENIR': 'EL PORVENIR', 'M. AUXILIADORA': 'MA AUXILIADORA', 'SAN JUAN 3': 'SAN JUAN' };
@@ -21,7 +20,7 @@
   }
 
   /* ---------- lectura: sesión de la app Sigatoka Cotizaciones en este equipo ---------- */
-  var DBN = 'sigatoka-prueba';
+  var DBN = 'sigatoka-ciclos';
   function idb() {
     return new Promise(function (res, rej) {
       var r = indexedDB.open(DBN, 1);
@@ -55,7 +54,7 @@
     }).then(function (r) { if (!r.ok) { var e = new Error('No se pudo bajar ' + path); e.status = r.status; throw e; } return r.json(); });
   }
   function listar(cfg) {
-    return rpc(cfg, 'files/list_folder', { path: '/sigatoka-prueba/ciclos' }).then(function seguir(res, acc) {
+    return rpc(cfg, 'files/list_folder', { path: '/sigatoka/ciclos' }).then(function seguir(res, acc) {
       acc = (acc || []).concat(res.entries);
       return res.has_more ? rpc(cfg, 'files/list_folder/continue', { cursor: res.cursor }).then(function (r) { return seguir(r, acc); }) : acc;
     }).then(function (es) { return es.filter(function (e) { return e['.tag'] === 'file' && /\.json$/.test(e.name); }); });
@@ -65,7 +64,7 @@
   function cargarSistema() {
     return idbGet('kv', 'cfg').then(function (cfg) {
       if (cfg && cfg.dbx) return cfg;
-      DBN = 'sigatoka-ciclos'; return idbGet('kv', 'cfg').then(function (c2) { DBN = 'sigatoka-prueba'; return c2; });
+      return null;
     }).then(function (cfg) {
       if (!cfg || !cfg.dbx || !cfg.dbx.refresh) {
         // sin sesión: usa la copia guardada por la app en este equipo
@@ -85,8 +84,8 @@
           return bajar(cfg, e.path_lower).then(function (c) { c.id = e.name.replace(/\.json$/, ''); CACHE.ciclos[c.id] = c; CACHE.revs[e.name] = e.rev; }).then(trabajador);
         }
         var extra = [];
-        if (!CACHE.ppto) extra.push(bajar(cfg, '/sigatoka-prueba/plan/dashboard-base.json').then(function (p) { CACHE.ppto = p; }).catch(function () { CACHE.ppto = { series: [], rows: [] }; }));
-        if (!CACHE.scfg) extra.push(bajar(cfg, '/sigatoka-prueba/config.json').then(function (s) { CACHE.scfg = s; }).catch(function () {}));
+        if (!CACHE.ppto) extra.push(bajar(cfg, '/sigatoka/plan/dashboard-base.json').then(function (p) { CACHE.ppto = p; }).catch(function () { CACHE.ppto = { series: [], rows: [] }; }));
+        if (!CACHE.scfg) extra.push(bajar(cfg, '/sigatoka/config.json').then(function (s) { CACHE.scfg = s; }).catch(function () {}));
         return Promise.all([trabajador(), trabajador(), trabajador(), trabajador(), trabajador(), trabajador()].concat(extra));
       });
     });
@@ -134,21 +133,21 @@
   }
 
   /* ---------- funciones que el dashboard pide a Apps Script ---------- */
-  function gas(fn, args) {
-    return fetch(GAS, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn: fn, args: args || [] }) })
-      .then(function (r) { return r.json(); }).then(function (j) { if (j.error) throw new Error(j.error); return j.result; });
-  }
   var ULT = null;
+  var LAYOUT = {"columnas_ocultas":[],"calculadas":[],"pestanas_ocultas":[],"metricas_dinamicas":["usd","ciclos"],"filtros_extra":["producto"],"filtros_ocultos":[]};
+  var VISTAS0 = [{"agrupar_por":"hacienda","series":["Real 2026","PPTO 2027"],"tipo":"barras","titulo":"Costo de Bioestimulante por Hacienda (Real 2026 vs PPTO 2027)","metrica":"usd","filtros":{"tipo":"Bioestimulante"},"id":"1796957470427"}];
+  function vistas() { try { var v = JSON.parse(localStorage.getItem('sgt_dash_vistas') || 'null'); return v || VISTAS0; } catch (e) { return VISTAS0; } }
   var FN = {
     getData: function () { return cargarSistema().then(function () { ULT = construir(); aviso(); return JSON.stringify(ULT); }); },
     getStamp: function () { return cargarSistema().then(function () { return construir().stamp; }); },
     actualizarDesdeDropbox: function () { return Promise.resolve(true); },
     // vistas y diseño guardados del dashboard original: solo se leen
-    getLayout: function () { return gas('getLayout'); },
-    getVistas: function () { return gas('getVistas'); },
-    borrarVista: function () { return Promise.reject(new Error('En la prueba no se borran vistas del dashboard original.')); },
-    askAI: function () { return Promise.reject(new Error('La IA no está conectada en esta prueba: sigue usando el dashboard original para preguntarle.')); },
-    getInstaller: function () { return Promise.reject(new Error('No disponible en la prueba.')); }
+    // diseño y vistas guardadas: propios de este dashboard (ya no dependen del dashboard anterior)
+    getLayout: function () { return Promise.resolve(LAYOUT); },
+    getVistas: function () { return Promise.resolve(vistas()); },
+    borrarVista: function (id) { var v = vistas().filter(function (x) { return String(x.id) !== String(id); }); localStorage.setItem('sgt_dash_vistas', JSON.stringify(v)); return Promise.resolve(v); },
+    askAI: function () { return Promise.reject(new Error('El asistente IA no está conectado en este dashboard.')); },
+    getInstaller: function () { return Promise.reject(new Error('No disponible.')); }
   };
   function runner(ok, fail) {
     return new Proxy({}, { get: function (_, k) {
@@ -157,7 +156,7 @@
       if (k === 'withUserObject') return function () { return runner(ok, fail); };
       return function () {
         var a = Array.prototype.slice.call(arguments), f = FN[k];
-        var p = f ? f.apply(null, a) : Promise.reject(new Error('Función no disponible en la prueba: ' + k));
+        var p = f ? f.apply(null, a) : Promise.reject(new Error('Función no disponible: ' + k));
         p.then(function (r) { if (ok) ok(r); }).catch(function (e) { if (fail) fail(e); else console.error(k, e); });
       };
     } });
@@ -168,11 +167,11 @@
   function bajarPlan(btn) {
     var t0 = btn.textContent; btn.disabled = true; btn.textContent = 'Descargando…';
     idbGet('kv', 'cfg').then(function (cfg) {
-      if (cfg && cfg.dbx) return cfg; DBN = 'sigatoka-ciclos'; return idbGet('kv', 'cfg').then(function (c2) { DBN = 'sigatoka-prueba'; return c2; });
+      if (cfg && cfg.dbx) return cfg; return null;
     }).then(function (cfg) {
       if (!cfg || !cfg.dbx) throw new Error('Abra primero la app Sigatoka en este equipo.');
       return token(cfg).then(function (t) {
-        return fetch('https://content.dropboxapi.com/2/files/download', { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Dropbox-API-Arg': JSON.stringify({ path: '/sigatoka-prueba/plan/PLAN SIGATOKA.xlsx' }) } });
+        return fetch('https://content.dropboxapi.com/2/files/download', { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Dropbox-API-Arg': JSON.stringify({ path: '/sigatoka/plan/PLAN SIGATOKA.xlsx' }) } });
       });
     }).then(function (r) { if (!r.ok) throw new Error('No se pudo bajar el plan'); return r.blob(); })
       .then(function (b) { var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'PLAN SIGATOKA VIESFRUT ' + new Date().toISOString().slice(0, 10) + '.xlsx'; document.body.appendChild(a); a.click(); a.remove(); })
@@ -186,7 +185,7 @@
     var b = document.createElement('button'); b.id = 'bBajarPlan'; b.type = 'button'; b.className = ref.className; b.textContent = '⬇ Descargar plan Sigatoka';
     b.style.cssText = ref.getAttribute('style') || ''; b.style.marginLeft = '10px';
     b.onclick = function () { bajarPlan(b); }; ref.after(b);
-    var v = document.createElement('a'); v.id = 'bVolverApp'; v.href = '../prueba/#plan'; v.className = ref.className; v.textContent = '← Regresar a la aplicación';
+    var v = document.createElement('a'); v.id = 'bVolverApp'; v.href = '../#plan'; v.className = ref.className; v.textContent = '← Regresar a la aplicación';
     v.style.cssText = (ref.getAttribute('style') || '') + ';margin-left:10px;text-decoration:none;display:inline-flex;align-items:center'; b.after(v);
   }
   function aviso() {
@@ -194,6 +193,7 @@
     var b = document.getElementById('pruebaAviso');
     if (!b) { b = document.createElement('div'); b.id = 'pruebaAviso'; document.body.appendChild(b); }
     var n = (window.__sinPrecio || []).length;
-    b.innerHTML = '<b>PRUEBA</b> · plan interno del sistema (sin Excel de Dropbox)' + (n ? ' · <span title="' + window.__sinPrecio.join(', ').replace(/"/g, '') + '">' + n + ' producto(s) sin precio</span>' : '');
+    b.style.display = n ? '' : 'none';
+    b.innerHTML = n ? '<span title="' + window.__sinPrecio.join(', ').replace(/"/g, '') + '">' + n + ' producto(s) sin precio en el sistema</span>' : '';
   }
 })();

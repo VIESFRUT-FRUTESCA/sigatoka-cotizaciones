@@ -1,4 +1,4 @@
-/* PRUEBA · descargas con el formato de siempre:
+/* Descargas con el formato de siempre:
    - Cotización del ciclo: mismo diseño que la hoja «COT. CICLO (n)» de Cotizaciones a Proveedores.
    - Pedido de la semana: misma hoja «semana» del PLAN SIGATOKA (Pedido de productos para Control Sigatoka).
    - Menú «Descargar plan Sigatoka»: plan completo o pedido de una semana. */
@@ -117,7 +117,7 @@ function filasDelPlan(){const L=[];for(const c of Object.values(ciclos)){if(!c||
 function semanasDisponibles(){const s={};for(const f of filasDelPlan()){const k=f.anioC+'-'+String(f.semC).padStart(2,'0');s[k]=1}return Object.keys(s).sort().reverse()}
 /* precios reales: el ganador aprobado; si el ciclo vino importado sin precio, el valor real que tenía el PLAN SIGATOKA */
 let BASE=null;const nrm=x=>String(x||'').toLowerCase().normalize('NFD').replace(/[^a-z0-9 ]/g,' ').trim();
-async function cargarBase(){if(BASE)return BASE;try{BASE=await (await dbxDown('/sigatoka-prueba/plan/dashboard-base.json')).json()}catch(e){BASE={series:[],rows:[]}}return BASE}
+async function cargarBase(){if(BASE)return BASE;try{BASE=await (await dbxDown('/sigatoka/plan/dashboard-base.json')).json()}catch(e){BASE={series:[],rows:[]}}return BASE}
 function precioReal(c,k,pd,nombrePlan){const pr=precioDe(c,k,pd);if(pr||!BASE)return pr;const dos=num(pd.dosis);if(!dos)return 0;
  const w=nrm(nombrePlan||pd.plan||pd.nombre).split(' ')[0];const sr=BASE.series||[];let u=0,q=0;
  for(const x of BASE.rows||[]){if(x[2]!==String(c.ciclo)||sr[x[0]]!=='Real '+c.anio||x[6])continue;if(!nrm(x[5]).startsWith(w))continue;u+=num(x[8]);q+=num(x[7])*dos}
