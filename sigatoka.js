@@ -452,7 +452,7 @@ function vCot(c){const k=calc(c);const P=c.productos||[];const g=c.ganador||{};
 function filasPlan(c){const out=[],warn=[];
  for(const h of c.haciendas||[]){const d=hacDef(h.nombre);if(!d){if(num(h.hasTotal))warn.push(`${h.nombre}: no está en Ajustes`);continue}
   for(const m of['avion','dron']){const area=num(m==='avion'?h.hasAvion:h.hasDron);if(!area)continue;const hoja=d[m];if(!hoja){warn.push(`${h.nombre}: ${area} ha en ${m} pero no hay pestaña de ${m} en Ajustes`);continue}
-   out.push({hoja,hacienda:d.n,modo:m==='avion'?'Avión':'Drone',area,fecha:h.fecha||c.fecha,ciclo:num(c.ciclo),productos:c.productos.filter(p=>p[m]&&num(p.dosis)).map(p=>({pid:p.id,cat:p.cat,nombre:p.plan||p.nombre,dosis:num(p.dosis)}))})}}
+   out.push({hoja,hacienda:d.n,modo:m==='avion'?'Avión':'Drone',area,fecha:(c.fechas||{})[hoja]||h.fecha||c.fecha,ciclo:num(c.ciclo),productos:c.productos.filter(p=>p[m]&&num(p.dosis)).map(p=>({pid:p.id,cat:p.cat,nombre:p.plan||p.nombre,dosis:num(p.dosis)}))})}}
  return{out,warn}}
 function vPlan(c){const{out,warn}=filasPlan(c);const ok=['aprobado','excel','fumigado'].includes(c.estado);const ex=c.excel;const fu=c.fumigado||{};const puedeF=['excel','fumigado'].includes(c.estado)&&can('compras');
  let h=`<section class="card glass excel">${escena('sm')}<div><h2>Plan Sigatoka interno</h2>
@@ -462,7 +462,7 @@ function vPlan(c){const{out,warn}=filasPlan(c);const ok=['aprobado','excel','fum
  if(ex)h+=`<section class="card glass"><h2>Último llenado · ${fdt(ex.t)} · ${esc(ex.por||'')}</h2><ul class="log">${(ex.lineas||[]).map(l=>`<li class="${/^ERROR|^AVISO/.test(l)?'bad':''}">${esc(l)}</li>`).join('')}</ul></section>`;
  if(warn.length)h+=`<div class="msg bad">${warn.map(esc).join('<br>')}</div>`;
  h+=`<section class="card glass"><h2>Lo que se escribe en el plan</h2><div class="scroll"><table class="tbl stack"><thead><tr><th class="l">Pestaña</th><th class="l">Tipo</th><th>Ciclo</th><th class="l">Fecha</th><th>Sem.</th><th>Área</th><th class="l">Productos (dosis/ha)</th><th class="l">En el plan</th></tr></thead><tbody>
- ${out.map(r=>`<tr><td class="l"><b>${esc(r.hoja)}</b></td><td class="l">${esc(r.modo)}</td><td>${esc(r.ciclo)}</td><td class="l">${esc(fdl(r.fecha))}</td><td>${esc(isoWeek(r.fecha))}</td><td>${f2(r.area)}</td><td class="l wrap">${r.productos.map(p=>esc(p.nombre)+' '+f2(p.dosis)).join(' · ')}</td><td class="l">${fu[r.hoja]?`<span class="est hecho">✓ Fumigado ${esc(fdl(fu[r.hoja].fecha))}</span>`:ex&&ex.ok?'<span class="est prog">Programado</span>':'<span class="est rojo">Estimado</span>'}</td></tr>`).join('')}</tbody></table></div></section>`;
+ ${out.map(r=>`<tr><td class="l"><b>${esc(r.hoja)}</b></td><td class="l">${esc(r.modo)}</td><td>${esc(r.ciclo)}</td><td class="l">${ok&&can('compras')?`<input type="date" class="pfecha" data-pfecha="${esc(r.hoja)}" value="${esc((fu[r.hoja]||{}).fecha||r.fecha)}">`:esc(fdl((fu[r.hoja]||{}).fecha||r.fecha))}</td><td>${esc(isoWeek((fu[r.hoja]||{}).fecha||r.fecha))}</td><td>${f2(r.area)}</td><td class="l wrap">${r.productos.map(p=>esc(p.nombre)+' '+f2(p.dosis)).join(' · ')}</td><td class="l">${fu[r.hoja]?`<span class="est hecho">✓ Fumigado ${esc(fdl(fu[r.hoja].fecha))}</span>`:ex&&ex.ok?'<span class="est prog">Programado</span>':'<span class="est rojo">Estimado</span>'}</td></tr>`).join('')}</tbody></table></div></section>`;
  if((c.historial||[]).length)h+=`<section class="card glass"><h2>Historial del ciclo</h2><ul class="log">${c.historial.slice().reverse().map(x=>`<li><b>${fdt(x.t)}</b> · ${esc(x.u)} — ${esc(x.txt)}</li>`).join('')}</ul></section>`;
  return h}
 
@@ -830,7 +830,7 @@ async function yaFumigo(){const c=cur();if(!c||!planOn())return;const{out}=filas
  const lineas=[];busy='Actualizando el plan Sigatoka…';render();let n=0;
  try{n=await marcarPlan(c,sel,lineas)}catch(e){lineas.push('ERROR plan: '+(e.status===409?'el archivo cambió mientras se marcaba; intente otra vez':String(e.message).slice(0,200)))}
  busy='';c.fumigado=c.fumigado||{};
- for(const x of sel){if(!x.ok)continue;if(x.modo==='hecho')c.fumigado[x.hoja]={fecha:x.fecha,t:Date.now(),por:me.nombre};else{delete c.fumigado[x.hoja];const h=(c.haciendas||[]).find(h=>hacDef(h.nombre).n===x.hacienda);if(h&&x.fecha)h.fecha=x.fecha}}
+ for(const x of sel){if(!x.ok)continue;if(x.modo==='hecho')c.fumigado[x.hoja]={fecha:x.fecha,t:Date.now(),por:me.nombre};else{delete c.fumigado[x.hoja];if(x.fecha)(c.fechas=c.fechas||{})[x.hoja]=x.fecha}}
  const todas=out.every(r=>c.fumigado[r.hoja]);if(todas)c.estado='fumigado';else if(c.estado==='fumigado')c.estado='excel';
  c.excel=Object.assign({},c.excel,{lineas:lineas.concat(['— '+fdt(Date.now())+' · fumigación actualizada por '+me.nombre]).concat((c.excel&&c.excel.lineas)||[]).slice(0,60)});
  const ok=sel.filter(x=>x.ok);log(c,ok.length?ok.map(x=>(x.modo==='hecho'?'Fumigado: ':'Programado: ')+x.hoja+' '+fdl(x.fecha)).join(', '):'Fumigación sin cambios');await saveC(c);syncSoon(200);render();
@@ -908,6 +908,13 @@ document.addEventListener('change',async e=>{const t=e.target;const c=cur();cons
  if(t.id==='aPlan'||t.id==='aCot'||t.id==='aResp'){scfg[{aPlan:'planPath',aCot:'cotPath',aResp:'respaldos'}[t.id]]=val.trim();touchScfg();return}
  if(t.closest('tr[data-ch]')){scfg.haciendas[+t.closest('tr').dataset.ch][t.dataset.f]=t.dataset.f==='n'?val.toUpperCase().trim():val.trim();touchScfg();return}
  if(!c)return;
+ if(t.dataset.pfecha!==undefined){const hoja=t.dataset.pfecha;if(!/^\d{4}-\d{2}-\d{2}$/.test(val)){render();return}
+  const{out}=filasPlan(c);const r0=out.find(o=>o.hoja===hoja);if(!r0){render();return}c.fumigado=c.fumigado||{};const fu=c.fumigado[hoja];
+  if(fu)fu.fecha=val;else(c.fechas=c.fechas||{})[hoja]=val;
+  const lineas=[];if(c.excel&&planOn()){try{await marcarPlan(c,[{hoja,hacienda:r0.hacienda,fecha:val,modo:fu?'hecho':'prog'}],lineas)}catch(e){lineas.push('ERROR plan: '+String(e.message).slice(0,200))}
+   c.excel=Object.assign({},c.excel,{lineas:lineas.concat((c.excel.lineas)||[]).slice(0,60)})}
+  log(c,'Fecha cambiada: '+hoja+' '+fdl(val));await saveC(c);syncSoon(200);render();
+  const err=lineas.some(l=>/^ERROR/.test(l));toast(err?'Fecha guardada, pero hubo problemas en el plan: revise el detalle.':'Fecha actualizada: '+hoja+' '+fdl(val)+' (semana '+isoWeek(val)+')',err);return}
  if(t.closest('tr[data-p]')){const p=c.productos.find(x=>x.id===t.closest('tr').dataset.p);const f=t.dataset.f;p[f]=f==='dosis'?num(val):val;
   if(f==='nombre'){p.nombre=String(val).toUpperCase().trim();const d=scfg.productos[norm(val)];if(d)Object.assign(p,{ing:p.ing||d.ing,cat:d.cat,plan:d.plan,sgtk:d.sgtk,u:d.u});else if(!p.plan)p.plan=prodDef(p.nombre).plan}
   if(f==='ing'){p.ing=String(val).toUpperCase().trim();if(!p.nombre){const d=prodDef('',p.ing);if(d.nombre){p.nombre=d.nombre;Object.assign(p,{cat:d.cat,plan:d.plan,sgtk:d.sgtk,u:d.u})}}}

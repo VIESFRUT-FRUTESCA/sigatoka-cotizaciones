@@ -280,3 +280,5 @@ input[data-pedir]::placeholder{color:inherit;opacity:1}
 @media (min-width:861px){.tSaldos th:nth-child(4),.tSaldos th:nth-child(5),.tSaldos td:nth-child(4),.tSaldos td:nth-child(5){text-align:center;white-space:nowrap}}
 .tSaldos input[data-saldo],.tSaldos input[data-pedir]{width:96px;min-width:0;padding:6px 8px;text-align:center}
 @media (min-width:861px){.tSaldos td:nth-child(5) .sub{text-align:center}}
+
+.pfecha{min-height:36px;padding:4px 8px;width:auto}
