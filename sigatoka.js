@@ -435,15 +435,40 @@ Quedo atento a sus comentarios y, sobre todo, a su confirmación respecto al pro
 
 Saludos cordiales,
 ${(me&&me.nombre)||''}`}
-function htmlGerencia(c,obs,link){const{k,PV,prods,fs,totRec,opv}=datosGer(c);const e=esc;
- const th='background:#1f3864;color:#fff;border:1px solid #9aa9c7;padding:5px 8px;font-size:12px',td='border:1px solid #c9d1e3;padding:4px 8px;font-size:12px;text-align:center',tdl=td+';text-align:left';
- const tabla=`<table style="border-collapse:collapse;font-family:Calibri,Arial,sans-serif"><tr><th style="${th}" colspan="${3+PV.length+2}">COMPARATIVO DE PRECIOS PROVEEDORES · CICLO ${e(c.ciclo)}</th></tr>
- <tr><th style="${th}">Nombre comercial</th><th style="${th}">Ingred. activo</th><th style="${th}">Cantidad</th>${PV.map(pv=>`<th style="${th}">${e(pv)}${num(condOf(c,pv).plazo)?'<br><span style="font-weight:400;font-size:11px">'+condOf(c,pv).plazo+' días</span>':''}</th>`).join('')}<th style="${th}">Recomendado</th><th style="${th}">Total</th></tr>
- ${prods.map(x=>{const o=x.ops.find(o=>o.pv===x.rec);return `<tr><td style="${tdl}"><b>${e(x.p.nombre)}</b></td><td style="${tdl}">${e(x.p.ing||'')}</td><td style="${td}">${e(f0n(x.q))} ${e(x.p.u||'')}</td>${PV.map(pv=>{const op=x.ops.find(o=>o.pv===pv);return `<td style="${td};${op&&op.pv===x.rec?'background:#c6efce;font-weight:700':op&&op.pr===x.min?'background:#e2efda':'background:#f2f2f2'}">${op?e(usd(op.pr)):'—'}</td>`}).join('')}<td style="${td};font-weight:700">${e(x.rec||'—')}</td><td style="${td}">${o?e(usd(o.pr*x.q)):'—'}</td></tr>`}).join('')}
- <tr><td style="${tdl};background:#fbe5d6" colspan="${3+PV.length+1}"><b>Total productos recomendados</b></td><td style="${td};background:#fbe5d6"><b>${e(usd(totRec))}</b></td></tr>
- <tr><td style="${tdl}" colspan="${3+PV.length+1}">Servicio de fumigación (avión y dron)</td><td style="${td}">${e(usd(opv))}</td></tr>
- <tr><td style="${tdl};background:#1f3864;color:#fff" colspan="${3+PV.length+1}"><b>Total estimado del ciclo${k.has.tot?' · '+e(usd((totRec+opv)/k.has.tot))+' por ha':''}</b></td><td style="${td};background:#1f3864;color:#fff"><b>${e(usd(totRec+opv))}</b></td></tr></table>
- <p style="font-size:11px;color:#555">En verde fuerte, lo recomendado; en verde claro, el precio más bajo.</p>`;
+function htmlGerencia(c,obs,link){let{k,PV,prods,fs,totRec,opv}=datosGer(c);const e=esc;
+ /* cuadro como el de la hoja de cálculo: dosificación, un bloque por proveedor, variación, total y costo por hectárea */
+ const F='font-family:Calibri,Arial,sans-serif;font-size:12px;';const bd='border:1px solid #8c8c8c;';
+ const COLS=['#1f4e79','#c55a11','#7030a0','#375623','#806000','#2f5597'],COLSc=['#ddebf7','#fce4d6','#ead1f5','#e2efda','#fff2cc','#dae3f3'];
+ const verde='#375623',verdeC='#e2efda';
+ const cel=(v,st)=>`<td style="${F}${bd}padding:3px 8px;${st||''}">${v}</td>`;const der='text-align:right;';
+ const ha=k.has.tot||0;const fechaTx=fs[0]?fs[0].split('-').reverse().join('/'):'';
+ /* columnas: proveedores que compiten (cotizan algo que otro también cotiza). Lo que solo cotiza un proveedor de fuera va aparte, con su precio en todas las columnas */
+ const PVc0=PV.filter(pv=>prods.some(x=>x.ops.length>=2&&x.ops.some(o=>o.pv===pv)));const PVt=PV;PV=PVc0.length>=2?PVc0:PV;
+ const N=PV.length;const dosU=x=>/^L/i.test(x.p.u||'')?'L/ha':/^K/i.test(x.p.u||'')?'kg/ha':/^G/i.test(x.p.u||'')?'gl/ha':'/ha';
+ const aparte=x=>x.ops.length&&!x.ops.some(o=>PV.includes(o.pv));const principal=prods.filter(x=>!aparte(x)),coad=prods.filter(aparte);
+ const precioEn=(x,pv)=>{const o=x.ops.find(o=>o.pv===pv);if(o)return o.pr;if(aparte(x)){const r0=x.ops.find(o=>o.pv===x.rec)||x.ops.slice().sort((a,b)=>a.pr-b.pr)[0];return r0.pr}return null};
+ const provAp=x=>{const r0=x.ops.find(o=>o.pv===x.rec)||x.ops.slice().sort((a,b)=>a.pr-b.pr)[0];return r0?r0.pv:''};
+ const totPv={};PV.forEach(pv=>totPv[pv]=0);let totQ=0;prods.forEach(x=>{totQ+=x.q;PV.forEach(pv=>{const v=precioEn(x,pv);if(v!=null)totPv[pv]+=v*x.q})});
+ const A=PV[0],B=PV[1];const varLbl=N===2?`Diferencia USD<br>(${e(B)} - ${e(A)})`:'Diferencia USD<br>(más caro - más barato)';
+ const vari=(vals)=>{const v=vals.filter(x=>x!=null);if(v.length<2)return{d:null,pc:null};let d,base;if(N===2){if(vals[0]==null||vals[1]==null)return{d:null,pc:null};d=vals[1]-vals[0];base=vals[0]}else{d=Math.max(...v)-Math.min(...v);base=Math.min(...v)}return{d,pc:base?d/base:null}};
+ const mon=v=>v==null?'':(v<0?'('+usd(-v)+')':usd(v));const pcT=v=>v==null?'':(v<0?'('+(Math.abs(v)*100).toFixed(1).replace('.',',')+'%)':(v*100).toFixed(1).replace('.',',')+'%');
+ const fila=x=>{const pr=PV.map(pv=>precioEn(x,pv));const tt=pr.map(v=>v==null?null:v*x.q);const va=vari(tt);
+  return `<tr>${cel(e(String(x.p.nombre).toUpperCase())+(aparte(x)?' ('+e(provAp(x))+')':''))}${cel(f2(num(x.p.dosis)),der)}${cel(f2(x.q),der)}${PV.map((pv,i)=>{const rec=pv===x.rec&&!aparte(x);return cel(pr[i]==null?'—':e(usd(pr[i]))+(rec?' ✓':''),der+(rec?'font-weight:700;':''))+cel(tt[i]==null?'—':e(usd(tt[i])),der+(rec?'font-weight:700;':''))}).join('')}${cel(e(mon(va.d)),der)}${cel(e(pcT(va.pc)),der)}</tr>`};
+ const totV=vari(PV.map(pv=>totPv[pv]||null));const haV=vari(PV.map(pv=>ha&&totPv[pv]?totPv[pv]/ha:null));
+ const tabla=`<table style="border-collapse:collapse;margin-bottom:10px">
+ <tr>${cel('<b>Hectáreas fumigadas</b>')}${cel('<b>'+e(f2(ha))+'</b>',der+'background:#ffff99;color:#1f3864')}</tr>
+ <tr>${cel('<b>Ciclo N.</b>')}${cel('<b>'+e(c.ciclo)+'</b>',der+'background:#ffff99;color:#1f3864')}</tr>
+ <tr>${cel('<b>Fecha</b>')}${cel('<b>'+e(fechaTx)+'</b>',der+'background:#ffff99;color:#1f3864')}</tr></table>
+ <p style="font-family:Calibri,Arial,sans-serif;font-size:15px;font-weight:700;color:${verde};margin:6px 0 2px">1. COMPARATIVO POR PROVEEDOR</p>
+ <table style="border-collapse:collapse">
+ <tr><th colspan="3" style="${F}${bd}background:${verde};color:#fff;padding:4px">DOSIFICACIÓN</th>${PV.map((pv,i)=>`<th colspan="2" style="${F}${bd}background:${COLS[i%COLS.length]};color:#fff;padding:4px">${e(pv)}${num(condOf(c,pv).plazo)?' · '+condOf(c,pv).plazo+' días':''}</th>`).join('')}<th colspan="2" style="${F}${bd}background:${verde};color:#fff;padding:4px">VARIACIÓN</th></tr>
+ <tr><th style="${F}${bd}background:${verde};color:#fff;padding:4px 8px">Producto</th><th style="${F}${bd}background:${verde};color:#fff;padding:4px 8px">Dosis (${e(principal[0]?dosU(principal[0]):'L/ha')})</th><th style="${F}${bd}background:${verde};color:#fff;padding:4px 8px">Cantidad total</th>${PV.map((pv,i)=>`<th style="${F}${bd}background:${COLS[i%COLS.length]};color:#fff;padding:4px 8px">Precio unit.</th><th style="${F}${bd}background:${COLS[i%COLS.length]};color:#fff;padding:4px 8px">Total USD</th>`).join('')}<th style="${F}${bd}background:${verde};color:#fff;padding:4px 8px">${varLbl}</th><th style="${F}${bd}background:${verde};color:#fff;padding:4px 8px">Diferencia %</th></tr>
+ ${principal.map(fila).join('')}
+ ${coad.length?`<tr><td colspan="${5+N*2}" style="${F}padding:3px">&nbsp;</td></tr>`+coad.map(fila).join(''):''}
+ <tr style="background:${verdeC}">${cel('<b>TOTAL CICLO</b>','color:'+verde)}${cel('')}${cel('<b>'+e(f2(totQ))+'</b>',der)}${PV.map(pv=>cel('')+cel('<b>'+e(usd(totPv[pv]))+'</b>',der)).join('')}${cel('<b>'+e(mon(totV.d))+'</b>',der)}${cel('<b>'+e(pcT(totV.pc))+'</b>',der)}</tr>
+ <tr style="background:${verdeC}">${cel('<b>COSTO POR HECTÁREA</b>','color:'+verde)}${cel('')}${cel('')}${PV.map(pv=>cel('')+cel('<b>'+e(ha?usd(totPv[pv]/ha):'—')+'</b>',der)).join('')}${cel('<b>'+e(mon(haV.d))+'</b>',der)}${cel('<b>'+e(pcT(haV.pc))+'</b>',der)}</tr>
+ </table>
+ <p style="font-family:Calibri,Arial,sans-serif;font-size:11px;color:#555">✓ = proveedor recomendado para ese producto. Totales solo con productos de la cotización (sin servicio de fumigación ni aceite). Con lo recomendado: productos ${e(usd(totRec))} + servicio ${e(usd(opv))} = <b>${e(usd(totRec+opv))}</b>${ha?' ('+e(usd((totRec+opv)/ha))+' por ha)':''}.</p>`;
  const p=t=>`<p style="font-family:Calibri,Arial,sans-serif;font-size:14px">${t}</p>`;
  return `<div>${p('Estimados,')}${p(`Por medio del presente, adjunto el cuadro comparativo de precios correspondiente a la recomendación para el <b>Ciclo ${e(c.ciclo)} de Fumigación</b>${fs[0]?`, con aplicación desde el ${e(fdl(fs[0]))} (semana ${isoWeek(fs[0])})`:''}, para ${e(f0n(k.has.tot))} ha.`)}${tabla}
  ${p('A continuación, detallo los precios cotizados por cada proveedor:')}
