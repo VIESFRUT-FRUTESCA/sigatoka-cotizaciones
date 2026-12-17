@@ -356,18 +356,17 @@ function vSaldos(c,k){const P=(c.productos||[]).filter(p=>!esAceite(p));const ed
   return `<tr><td class="l"><b>${esc(p.nombre)}</b></td><td class="l">${esc(e)}</td><td>${f2(nec)} ${esc(p.u)}</td><td><input data-saldo="${esc(p.id)}|${esc(e)}" inputmode="decimal" value="${sal||''}" placeholder="0" ${ed?'':'disabled'}></td><td><input data-pedir="${esc(p.id)}|${esc(e)}" inputmode="decimal" value="${pedidoManual(c,p.id,e)===null?'':pedidoManual(c,p.id,e)}" placeholder="${sugerido(c,k,p,e)}" style="font-weight:700" title="Cantidad sugerida: necesidad menos saldo, redondeada. Escriba otra si quiere dejar stock." ${ed?'':'disabled'}> ${esc(p.u)}${pedidoManual(c,p.id,e)!==null?`<div class="sub">sugerido ${f0n(sugerido(c,k,p,e))}</div>`:''}</td></tr>`})).join('');
  return `<section class="card glass"><h2>Saldos en bodega y cantidades a pedir</h2><p class="sub">Ponga lo que hay en bodega de cada empresa: «A pedir» sale redondeado a entero; si quiere dejar stock, escriba otra cantidad (borre la casilla para volver a la sugerida). El aceite no va, lo pone la A/A.</p><div class="scroll"><table class="tbl num stack tSaldos"><thead><tr><th class="l">Producto</th><th class="l">Empresa</th><th>Necesidad</th><th>Saldo en bodega</th><th>A pedir</th></tr></thead><tbody>${rows}</tbody></table></div></section>`}
 /* mensaje para pedir proformas por razón social (Viesfrut: todas menos San Juan 2; Frutesca: San Juan 2), descontando los saldos de bodega */
+/* Mensaje de proforma: uno por proveedor (la línea [PROVEEDOR] se cambia por el nombre de cada uno al enviar). */
 function textoCorreo(c){const k=calc(c);const P=(c.productos||[]).filter(p=>!esAceite(p));const NL=String.fromCharCode(10);
- const fs=(c.haciendas||[]).map(h=>h.fecha).filter(Boolean).sort();
  const bloques=EMPS().map(e=>{const L=P.filter(p=>aPedir(c,k,p,e)>0);if(!L.length)return '';
-  const hs=(c.haciendas||[]).filter(h=>num(h.hasTotal)&&((hacDef(h.nombre)||{}).emp||'VIESFRUT')===e).map(h=>h.nombre);
-  return `FACTURAR A ${e}${hs.length?' ('+hs.join(', ')+')':''}:`+NL+L.map((p,i)=>`${i+1}. ${p.nombre}${p.ing?' ('+p.ing+')':''}: ${f0n(aPedir(c,k,p,e))} ${p.u}`).join(NL)}).filter(Boolean);
+  return `FACTURAR A ${e} :`+NL+L.map((p,i)=>`${i+1}. ${String(p.nombre).toUpperCase()}${p.ing?' ('+String(p.ing).toUpperCase()+')':''}: ${f0n(aPedir(c,k,p,e))} ${p.u||''}`.trim()).join(NL)}).filter(Boolean);
  return `Estimados señores:
-
-Reciban un cordial saludo. Por medio del presente les solicitamos su proforma para el ciclo ${c.ciclo} de control de Sigatoka${fs[0]?`, con aplicación desde el ${fdl(fs[0])}`:''}. Favor cotizar por separado para cada razón social, con las siguientes cantidades:
+[PROVEEDOR]
+Reciban un cordial saludo. Por medio del presente les solicitamos su proforma de los siguientes productos de control de Sigatoka. Favor cotizar por separado para cada razón social, con las siguientes cantidades:
 
 ${bloques.length?bloques.join(NL+NL):'(no hay nada que pedir: los saldos en bodega cubren todo)'}
 
-Por favor indicar precio unitario, plazo de crédito, beneficios o bonificaciones y fecha de entrega.
+Por favor indicar precio unitario, adjuntar ficha técnica, beneficios que nos pueden dar, disponibilidad y fecha de entrega de ser el caso de solicitar el producto.
 
 Quedamos atentos a su respuesta.
 
@@ -376,18 +375,115 @@ ${(me&&me.nombre)||''}`}
 const mailDe=pv=>String(((scfg.provCond||{})[pv]||{}).email||'').split(',').map(x=>x.trim()).filter(x=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
 async function abrirCorreo(c){const t=textoCorreo(c);const asunto=`Solicitud de proforma · Ciclo ${c.ciclo} Sigatoka`;
  const PV=scfg.proveedores.filter(pv=>mailDe(pv).length);const sin=scfg.proveedores.filter(pv=>!mailDe(pv).length);
- const pr=ask(`<h3>Mensaje para proveedores</h3><p class="sub">Revíselo; puede corregir el texto aquí.</p><label>Asunto<input id="tAsunto" value="${esc(asunto)}"></label><textarea id="tCorreo" rows="14" style="width:100%;font:inherit">${esc(t)}</textarea>
-  ${PV.length?`<p class="sub">Enviar a (cada uno en copia oculta, no ven los correos de los demás):</p><div class="fumlist">${PV.map(pv=>`<label class="fum"><input type="checkbox" data-mpv="${esc(pv)}" checked> ${esc(pv)} <small>${esc(mailDe(pv).join(', '))}</small></label>`).join('')}</div>
-  <div class="row wrap"><button class="btn pri" id="bMailHot" type="button">✉ Enviar por Hotmail / Outlook</button><button class="btn ghost" id="bMailApp" type="button">📱 Abrir en la app de correo</button></div>`:''}
+ const pr=ask(`<h3>Mensaje para proveedores</h3><p class="sub">Revíselo; puede corregir el texto aquí. <b>[PROVEEDOR]</b> se cambia por el nombre de cada proveedor: a cada uno le llega <b>su propio correo</b>.</p><label>Asunto<input id="tAsunto" value="${esc(asunto)}"></label><textarea id="tCorreo" rows="14" style="width:100%;font:inherit">${esc(t)}</textarea>
+  ${PV.length?`<p class="sub">Marque a quién pedir la proforma${mailsCc([]).length?` (con copia a ${esc(mailsCc([]).join(', '))})`:''}:</p><div class="fumlist">${PV.map(pv=>`<label class="fum"><input type="checkbox" data-mpv="${esc(pv)}"> <span><b>${esc(pv)}</b> <small>${esc(mailDe(pv).join(', '))}</small></span><small class="mEst" data-mest="${esc(pv)}"></small></label>`).join('')}</div>
+  <div class="row wrap"><button class="btn pri" id="bMailHot" type="button">✉ Enviar por Hotmail / Outlook</button><button class="btn ghost" id="bMailApp" type="button">📱 Abrir en la app de correo</button></div><p class="sub" id="mPaso"></p>`:''}
   ${sin.length?`<p class="sub">${PV.length?'Sin correo':'Ningún proveedor tiene correo todavía'}: ${esc(sin.join(', '))}. Póngalo en Ajustes › Proveedores.</p>`:''}`,'Copiar mensaje','ghost');
- const datos=()=>{const v=($('#tCorreo')||{}).value||t;const asu=($('#tAsunto')||{}).value||asunto;const to=[...document.querySelectorAll('[data-mpv]')].filter(x=>x.checked).flatMap(x=>mailDe(x.dataset.mpv));return{v,asu,to}};
- const enviar=async modo=>{const{v,asu,to}=datos();if(!to.length)return toast('Marque al menos un proveedor',true);
-  const q=k=>encodeURIComponent(k);
-  const url=modo==='hot'?`https://outlook.live.com/mail/0/deeplink/compose?bcc=${q(to.join(';'))}&subject=${q(asu)}&body=${q(v)}`:`mailto:?bcc=${q(to.join(','))}&subject=${q(asu)}&body=${q(v)}`;
-  window.open(url,modo==='hot'?'_blank':'_self');c.pedido=c.pedido||new Date().toISOString().slice(0,16);log(c,'Pedido de proformas a '+[...document.querySelectorAll('[data-mpv]')].filter(x=>x.checked).map(x=>x.dataset.mpv).join(', '));await saveC(c);$('#dlgNo').click();toast('Se abrió el correo: revise y presione Enviar')};
+ const hechos=new Set();
+ const pend=()=>[...document.querySelectorAll('[data-mpv]')].filter(x=>x.checked).map(x=>x.dataset.mpv).filter(pv=>!hechos.has(pv));
+ const paso=()=>{const p=pend(),n=[...document.querySelectorAll('[data-mpv]')].filter(x=>x.checked).length;const el=$('#mPaso');if(!el)return;
+  el.innerHTML=!n?'':p.length?(hechos.size?`Enviados ${hechos.size} de ${n}. Presione otra vez para abrir el correo de <b>${esc(p[0])}</b>.`:`Se abrirá un correo para cada uno (${n}). Primero: <b>${esc(p[0])}</b>.`):`<b>✓ Listo:</b> se abrió el correo de los ${n} proveedores.`;
+  const lbl=p.length&&hechos.size?`✉ Siguiente: ${p[0]} (${hechos.size+1} de ${n})`:'✉ Enviar por Hotmail / Outlook';const h=$('#bMailHot');if(h)h.textContent=lbl;const m=$('#bMailApp');if(m)m.textContent=p.length&&hechos.size?`📱 Siguiente en la app: ${p[0]}`:'📱 Abrir en la app de correo'};
+ document.querySelectorAll('[data-mpv]').forEach(x=>x.addEventListener('change',paso));
+ const enviar=async modo=>{const p=pend();if(!p.length){if(hechos.size)return toast('Ya se abrieron todos los correos');return toast('Marque al menos un proveedor',true)}
+  const pv=p[0];const v=(($('#tCorreo')||{}).value||t).replace(/\[PROVEEDOR\]/g,pv);const asu=($('#tAsunto')||{}).value||asunto;const to=mailDe(pv);const q=k=>encodeURIComponent(k);
+  const cc=mailsCc(to);const url=modo==='hot'?`https://outlook.live.com/mail/0/deeplink/compose?to=${q(to.join(';'))}${cc.length?'&cc='+q(cc.join(';')):''}&subject=${q(asu)}&body=${q(v)}`:`mailto:${to.map(q).join(',')}?${cc.length?'cc='+q(cc.join(','))+'&':''}subject=${q(asu)}&body=${q(v)}`;
+  if(modo==='hot')window.open(url,'_blank');else{const a=document.createElement('a');a.href=url;a.click()}
+  hechos.add(pv);const e=document.querySelector(`[data-mest="${CSS.escape(pv)}"]`);if(e)e.textContent='✓ correo abierto';
+  c.pedido=c.pedido||new Date().toISOString().slice(0,16);log(c,'Pedido de proforma a '+pv);await saveC(c);paso();
+  if(!pend().length){toast(`Listo: ${hechos.size} correo(s), uno por proveedor. Revise cada uno y presione Enviar.`)}};
  const h=$('#bMailHot'),m=$('#bMailApp');if(h)h.onclick=e=>{e.stopPropagation();enviar('hot')};if(m)m.onclick=e=>{e.stopPropagation();enviar('app')};
  const ok=await pr;
  if(!ok)return;const v=($('#tCorreo')||{}).value||t;try{await navigator.clipboard.writeText(v);toast('Mensaje copiado: péguelo en el correo')}catch(e){toast('No se pudo copiar: seleccione el texto y cópielo',true)}}
+/* ---- correo a gerencia y contralor al enviar a aprobar ---- */
+const listaMails=v=>String(v||'').split(/[,;\s]+/).map(x=>x.trim().toLowerCase()).filter(x=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
+const mailsGer=()=>listaMails(scfg.mailGer);
+/* en copia (CC) de los correos a proveedores y a gerencia; se guarda en la configuración (Dropbox), no en el código */
+const mailsCc=to=>listaMails(scfg.mailCc).filter(x=>!(to||[]).map(y=>y.toLowerCase()).includes(x));
+/* ---- datos del correo a gerencia (como el informe que se hacía a mano) ---- */
+const uPor=u=>/^L/i.test(u||'')?'litro':/^K/i.test(u||'')?'kg':/^G/i.test(u||'')?'galón':'unidad';
+function datosGer(c){const k=calc(c);const R=recomendar(c);const P=(c.productos||[]).filter(p=>!esAceite(p));const PV=(c.proveedores||[]).filter(pv=>P.some(p=>k.price(p.id,pv)));
+ const fs=(c.haciendas||[]).map(h=>h.fecha).filter(Boolean).sort();
+ const prods=P.map(p=>{const q=k.tot[p.id].all;const ops=PV.map(pv=>({pv,pr:k.price(p.id,pv),d:condOf(c,pv)})).filter(o=>o.pr);const min=ops.length?Math.min(...ops.map(o=>o.pr)):0;
+  const rec=(c.sugerido||{})[p.id]||(R[p.id]||{}).pv||'';return{p,q,ops,min,rec,motivo:(R[p.id]||{}).motivo||''}});
+ let totRec=0;for(const x of prods){const o=x.ops.find(o=>o.pv===x.rec);if(o)totRec+=o.pr*x.q}
+ const opv=k.has.av*num(k.op.avion)+k.has.dr*num(k.op.dron);return{k,PV,prods,fs,totRec,opv}}
+function textoGerencia(c,obs,link){const{k,prods,fs,totRec,opv}=datosGer(c);const NL=String.fromCharCode(10);
+ return `Estimados,
+
+Por medio del presente, adjunto el cuadro comparativo de precios correspondiente a la recomendación para el Ciclo ${c.ciclo} de Fumigación${fs[0]?`, con aplicación desde el ${fdl(fs[0])} (semana ${isoWeek(fs[0])})`:''}, para ${f0n(k.has.tot)} ha (avión ${f0n(k.has.av)} ha · dron ${f0n(k.has.dr)} ha).
+
+A continuación, detallo los precios cotizados por cada proveedor:
+
+${prods.map((x,i)=>`${i+1}. ${x.p.nombre}${x.p.ing?' ('+x.p.ing+')':''} · ${f0n(x.q)} ${x.p.u||''}`+NL+(x.ops.length?x.ops.map(o=>`   • ${o.pv}: ${usd(o.pr)} por ${uPor(x.p.u)}${num(o.d.plazo)?', '+o.d.plazo+' días de crédito':''}${o.d.ben?', '+o.d.ben:''}${o.pv===x.rec?'  ← RECOMENDADO':''}`).join(NL):'   • (sin cotizaciones)')+(x.rec&&x.motivo?NL+`   Motivo: ${x.motivo}`:'')).join(NL+NL)}
+
+Resumen con lo recomendado: productos ${usd(totRec)} + servicio de fumigación ${usd(opv)} = ${usd(totRec+opv)}${k.has.tot?' ('+usd((totRec+opv)/k.has.tot)+' por hectárea)':''}.
+${obs?NL+obs+NL:''}
+Para revisar el comparativo y elegir los proveedores, ingrese a este enlace (no pide usuario ni contraseña):
+${link}
+
+Quedo atento a sus comentarios y, sobre todo, a su confirmación respecto al proveedor con el que se autoriza realizar la compra, para proceder con la gestión correspondiente.
+
+Saludos cordiales,
+${(me&&me.nombre)||''}`}
+function htmlGerencia(c,obs,link){const{k,PV,prods,fs,totRec,opv}=datosGer(c);const e=esc;
+ const th='background:#1f3864;color:#fff;border:1px solid #9aa9c7;padding:5px 8px;font-size:12px',td='border:1px solid #c9d1e3;padding:4px 8px;font-size:12px;text-align:center',tdl=td+';text-align:left';
+ const tabla=`<table style="border-collapse:collapse;font-family:Calibri,Arial,sans-serif"><tr><th style="${th}" colspan="${3+PV.length+2}">COMPARATIVO DE PRECIOS PROVEEDORES · CICLO ${e(c.ciclo)}</th></tr>
+ <tr><th style="${th}">Nombre comercial</th><th style="${th}">Ingred. activo</th><th style="${th}">Cantidad</th>${PV.map(pv=>`<th style="${th}">${e(pv)}${num(condOf(c,pv).plazo)?'<br><span style="font-weight:400;font-size:11px">'+condOf(c,pv).plazo+' días</span>':''}</th>`).join('')}<th style="${th}">Recomendado</th><th style="${th}">Total</th></tr>
+ ${prods.map(x=>{const o=x.ops.find(o=>o.pv===x.rec);return `<tr><td style="${tdl}"><b>${e(x.p.nombre)}</b></td><td style="${tdl}">${e(x.p.ing||'')}</td><td style="${td}">${e(f0n(x.q))} ${e(x.p.u||'')}</td>${PV.map(pv=>{const op=x.ops.find(o=>o.pv===pv);return `<td style="${td};${op&&op.pv===x.rec?'background:#c6efce;font-weight:700':op&&op.pr===x.min?'background:#e2efda':'background:#f2f2f2'}">${op?e(usd(op.pr)):'—'}</td>`}).join('')}<td style="${td};font-weight:700">${e(x.rec||'—')}</td><td style="${td}">${o?e(usd(o.pr*x.q)):'—'}</td></tr>`}).join('')}
+ <tr><td style="${tdl};background:#fbe5d6" colspan="${3+PV.length+1}"><b>Total productos recomendados</b></td><td style="${td};background:#fbe5d6"><b>${e(usd(totRec))}</b></td></tr>
+ <tr><td style="${tdl}" colspan="${3+PV.length+1}">Servicio de fumigación (avión y dron)</td><td style="${td}">${e(usd(opv))}</td></tr>
+ <tr><td style="${tdl};background:#1f3864;color:#fff" colspan="${3+PV.length+1}"><b>Total estimado del ciclo${k.has.tot?' · '+e(usd((totRec+opv)/k.has.tot))+' por ha':''}</b></td><td style="${td};background:#1f3864;color:#fff"><b>${e(usd(totRec+opv))}</b></td></tr></table>
+ <p style="font-size:11px;color:#555">En verde fuerte, lo recomendado; en verde claro, el precio más bajo.</p>`;
+ const p=t=>`<p style="font-family:Calibri,Arial,sans-serif;font-size:14px">${t}</p>`;
+ return `<div>${p('Estimados,')}${p(`Por medio del presente, adjunto el cuadro comparativo de precios correspondiente a la recomendación para el <b>Ciclo ${e(c.ciclo)} de Fumigación</b>${fs[0]?`, con aplicación desde el ${e(fdl(fs[0]))} (semana ${isoWeek(fs[0])})`:''}, para ${e(f0n(k.has.tot))} ha.`)}${tabla}
+ ${p('A continuación, detallo los precios cotizados por cada proveedor:')}
+ ${prods.map((x,i)=>`<p style="font-family:Calibri,Arial,sans-serif;font-size:14px;margin:10px 0 4px"><b>${i+1}. ${e(x.p.nombre)}${x.p.ing?' ('+e(x.p.ing)+')':''}</b> · ${e(f0n(x.q))} ${e(x.p.u||'')}</p><ul style="font-family:Calibri,Arial,sans-serif;font-size:14px;margin:0">${x.ops.length?x.ops.map(o=>`<li><b>${e(o.pv)}:</b> ${e(usd(o.pr))} por ${uPor(x.p.u)}${num(o.d.plazo)?', '+o.d.plazo+' días de crédito':''}${o.d.ben?', '+e(o.d.ben):''}${o.pv===x.rec?' <b style="color:#1e7b34">← recomendado</b>':''}.</li>`).join(''):'<li>Sin cotizaciones.</li>'}</ul>${x.rec&&x.motivo?`<p style="font-family:Calibri,Arial,sans-serif;font-size:13px;color:#555;margin:2px 0 0 22px">Motivo: ${e(x.motivo)}</p>`:''}`).join('')}
+ ${obs?p(e(obs).replace(/\n/g,'<br>')):''}
+ ${p(`Para revisar el comparativo y elegir los proveedores, ingrese aquí (no pide usuario ni contraseña): <a href="${e(link)}">Aprobar ciclo ${e(c.ciclo)}</a>`)}
+ ${p('Quedo atento a sus comentarios y, sobre todo, a su confirmación respecto al proveedor con el que se autoriza realizar la compra, para proceder con la gestión correspondiente.')}${p('Saludos cordiales,<br>'+e((me&&me.nombre)||''))}</div>`}
+
+/* ---- enlace de gerencia sin contraseña («pase»): llave aleatoria que va solo en el enlace (después del #, no llega a ningún servidor).
+   En el llavero queda cifrado con esa llave; vence en 15 días y se puede anular en Ajustes. Entra como el usuario de gerencia elegido. */
+const PASE_DIAS=15;const b64url=u8=>b64e(u8).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');const b64ud=s=>b64d(String(s).replace(/-/g,'+').replace(/_/g,'/')+'==='.slice((String(s).length+3)%4));
+const gerUser=()=>{const L=cfg.users.filter(u=>u.act!==false&&permOf(u).aprobar&&!esSuper(u));return cfg.users.find(u=>u.id===scfg.gerUser&&u.act!==false)||L[0]||null};
+async function crearPase(c){const u=gerUser();if(!u)throw new Error('Elija en Ajustes el usuario de gerencia que aprueba con el enlace');if(!dbxOn()||!navigator.onLine)throw new Error('Se necesita internet');
+ const sec=crypto.getRandomValues(new Uint8Array(32));const iv=crypto.getRandomValues(new Uint8Array(12));const id='pase:'+hex(crypto.getRandomValues(new Uint8Array(12)));const exp=Date.now()+PASE_DIAS*864e5;
+ const key=await crypto.subtle.importKey('raw',sec,'AES-GCM',false,['encrypt']);
+ const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify({key:(cfg.dbx&&cfg.dbx.key)||DBX_KEY,refresh:cfg.dbx.refresh,uid:u.id,exp,ciclo:c.id}))));
+ const A='/acceso/acceso.json';let doc={v:1,c:[]};try{doc=await (await dbxDown(A)).json()}catch(e){if(e.status!==409)throw e}
+ doc.c=(doc.c||[]).filter(x=>!(x.pase&&x.exp<Date.now())).concat([{id,pase:true,uid:u.id,exp,ciclo:c.id,iv:b64e(iv),ct:b64e(ct)}]);await dbxUp(A,jsonBlob(doc));
+ return{link:REDIR()+'#aprobar&pase='+id.slice(5)+'.'+b64url(sec),u,exp}}
+async function anularPases(){const A='/acceso/acceso.json';const doc=await (await dbxDown(A)).json();const n=(doc.c||[]).filter(x=>x.pase).length;doc.c=(doc.c||[]).filter(x=>!x.pase);await dbxUp(A,jsonBlob(doc));return n}
+let entrandoPase=false;
+async function entrarConPase(){entrandoPase=true;const m=String(location.hash).match(/pase=([0-9a-f]+)\.([A-Za-z0-9_-]+)/);if(!m)return false;
+ history.replaceState(null,'',location.pathname+location.search+'#aprobar');
+ try{const r=await fetch(ACCESO_URL+'&t='+Date.now(),{cache:'no-store'});const d=await r.json();const en=(d.c||[]).find(x=>x.id==='pase:'+m[1]);
+  if(!en)throw new Error('Este enlace ya no es válido (fue anulado). Pida uno nuevo.');
+  const key=await crypto.subtle.importKey('raw',b64ud(m[2]),'AES-GCM',false,['decrypt']);let cr;try{cr=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b64d(en.iv)},key,b64d(en.ct))))}catch(e){throw new Error('El enlace está incompleto: ábralo tal como llegó en el correo.')}
+  if(Date.now()>cr.exp)throw new Error('Este enlace venció. Pida uno nuevo a compras.');
+  cfg.dbx={key:cr.key,refresh:cr.refresh};await saveCfg();await pullCfg();try{await syncScfg()}catch(e){}
+  const u=cfg.users.find(x=>x.id===cr.uid&&x.act!==false);if(!u||!tienePerm(u))throw new Error('El usuario de gerencia de este enlace ya no tiene acceso.');
+  localStorage.setItem('sgt_pase_exp',String(cr.exp));if(cr.ciclo)curId=cr.ciclo;enter(u);location.hash='aprobar';syncSoon(100);return true}
+ catch(e){showLogin();$('#lErr').textContent=e.message;return 'err'}}
+
+async function correoGerencia(c){const to=mailsGer();const asunto=`Comparativo de precios · Ciclo ${c.ciclo} de Fumigación · aprobación`;
+ const pr=ask(`<h3>Avisar a gerencia por correo</h3><p class="sub">Para: <b>${esc(to.join(', ')||'(sin correos: póngalos en Ajustes)')}</b>${mailsCc(to).length?' · Copia: <b>'+esc(mailsCc(to).join(', '))+'</b>':''}. El enlace entra directo a Aprobación${gerUser()?` como <b>${esc(gerUser().nombre)}</b>`:''}, sin usuario ni contraseña, y vence en ${PASE_DIAS} días.</p>
+  <label>Asunto<input id="gAsunto" value="${esc(asunto)}"></label>
+  <label>Observaciones (opcional: muestras, compromisos, acuerdos con el Ing., etc.)<textarea id="gObs" rows="4" style="width:100%;font:inherit" placeholder="Ej.: Icapar está dispuesto a realizar la toma de muestras de raíces antes de la fumigación y repetir el muestreo después de 45 días."></textarea></label>
+  <details><summary>Ver cómo queda el correo</summary><div id="gPrev" style="background:#fff;color:#111;padding:10px;border-radius:8px;overflow:auto;max-height:50vh"></div></details>
+  <p class="sub">Al presionar un botón se <b>copia el correo con el cuadro</b> y se abre el correo nuevo: haga clic en el cuerpo y presione <b>Ctrl+V</b> (en el celular, mantenga presionado › Pegar).</p>
+  <div class="row wrap"><button class="btn pri" id="bGerHot" type="button">✉ Copiar y abrir Hotmail / Outlook</button><button class="btn ghost" id="bGerApp" type="button">📱 Copiar y abrir la app de correo</button></div>`,'Cerrar','ghost');
+ let pase=null;const prev=()=>{$('#gPrev').innerHTML=htmlGerencia(c,$('#gObs').value.trim(),'(enlace)')};prev();$('#gObs').oninput=prev;
+ const ir=async modo=>{if(!to.length)return toast('Ponga los correos de gerencia en Ajustes',true);
+  try{if(!pase)pase=await crearPase(c)}catch(e){return toast(e.message,true)}
+  const obs=$('#gObs').value.trim(),asu=$('#gAsunto').value,html=htmlGerencia(c,obs,pase.link),txt=textoGerencia(c,obs,pase.link),q=k=>encodeURIComponent(k);
+  let copiado=false;try{await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([txt],{type:'text/plain'})})]);copiado=true}catch(e){try{await navigator.clipboard.writeText(txt);copiado=true}catch(x){}}
+  const body=copiado?'':txt;const cc=mailsCc(to);const url=modo==='hot'?`https://outlook.live.com/mail/0/deeplink/compose?to=${q(to.join(';'))}${cc.length?'&cc='+q(cc.join(';')):''}&subject=${q(asu)}&body=${q(body)}`:`mailto:${to.map(q).join(',')}?${cc.length?'cc='+q(cc.join(','))+'&':''}subject=${q(asu)}${body?'&body='+q(body):''}`;
+  if(modo==='hot')window.open(url,'_blank');else{const a=document.createElement('a');a.href=url;a.click()}
+  log(c,'Correo de aprobación a '+to.join(', ')+' (enlace sin contraseña para '+pase.u.nombre+', vence '+fdl(new Date(pase.exp).toISOString().slice(0,10))+')');saveC(c);
+  toast(copiado?'Correo copiado con el cuadro: en el correo nuevo presione Ctrl+V y Enviar':'Se abrió el correo: revise y presione Enviar')};
+ $('#bGerHot').onclick=e=>{e.stopPropagation();ir('hot')};$('#bGerApp').onclick=e=>{e.stopPropagation();ir('app')};await pr}
 function vCant(c,k){const P=c.productos,av=P.filter(p=>p.avion),dr=P.filter(p=>p.dron);
  return `<section class="card glass"><h2>Cantidades por hacienda</h2><div class="scroll"><table class="tbl num"><thead><tr><th class="l" rowspan="2">Hacienda</th>${av.length?`<th class="av" colspan="${av.length}">Aplicación con avión</th>`:''}${dr.length?`<th class="dr" colspan="${dr.length}">Aplicación con dron</th>`:''}</tr>
  <tr>${av.map(p=>`<th class="av"><small>${esc(p.ing)}</small>${esc(p.nombre)}<small>${esc(p.u)} · ${f2(num(p.dosis))}</small></th>`).join('')}${dr.map(p=>`<th class="dr"><small>${esc(p.ing)}</small>${esc(p.nombre)}<small>${esc(p.u)} · ${f2(num(p.dosis))}</small></th>`).join('')}</tr></thead><tbody>
@@ -484,6 +580,9 @@ function vAjustes(){const usAll=cfg.users.filter(u=>u.act!==false).sort((a,b)=>S
  <section class="card glass"><h2>Dropbox de los Excel</h2>${planOn()?`<p>Conectado${scfg.plan.cuenta?' a <b>'+esc(scfg.plan.cuenta)+'</b>':''} · ${esc(fdl((scfg.plan.desde||'').slice(0,10)))} ${scfg.plan.por?'· por '+esc(scfg.plan.por):''}</p>`:'<p class="sub">Sin conectar.</p>'}
   <div class="row wrap"><label class="grow">App key (Dropbox, acceso completo)<input id="aPlanKey" value="${esc((scfg.plan&&scfg.plan.key)||PLAN_KEY)}" autocapitalize="none"></label><button class="btn pri" id="bPlanCon" type="button">${planOn()?'Reconectar':'Conectar'}</button></div>
   <label>Archivo PLAN SIGATOKA<input id="aPlan" value="${esc(scfg.planPath)}"></label><label>Archivo de cotizaciones<input id="aCot" value="${esc(scfg.cotPath)}"></label><label>Carpeta de respaldos<input id="aResp" value="${esc(scfg.respaldos)}"></label></section>
+ <section class="card glass"><h2>Correo de gerencia</h2><p class="sub">Al «Enviar a gerencia para aprobar» se prepara un correo a estas direcciones con las propuestas, lo recomendado y el enlace para aprobar.</p><label>Correos de gerencia para aprobar (Para)<input id="aMailGer" type="email" multiple autocapitalize="none" value="${esc(mailsGer().join(', '))}"></label>
+  <label>En copia (CC) en cotizaciones a proveedores y en aprobación<input id="aMailCc" type="email" multiple autocapitalize="none" value="${esc(listaMails(scfg.mailCc).join(', '))}"></label>
+  <div class="row wrap" style="align-items:flex-end"><label class="grow">Usuario con el que entra el enlace sin contraseña (solo Aprobación)<select id="aGerUser">${cfg.users.filter(u=>u.act!==false&&permOf(u).aprobar&&!esSuper(u)).map(u=>`<option value="${esc(u.id)}" ${gerUser()&&gerUser().id===u.id?'selected':''}>${esc(u.nombre)} (${esc(u.usuario)})</option>`).join('')||'<option value="">Cree un usuario con permiso Gerencia</option>'}</select></label><button class="btn ghost bad" id="bAnularPases" type="button">Anular enlaces enviados</button></div><p class="sub">Cada enlace vence a los ${PASE_DIAS} días. Si un correo se reenvió por error, anule los enlaces: dejan de funcionar en equipos nuevos.</p></section>
  <section class="card glass"><h2>Proveedores, plazo y correo</h2><p class="sub">El plazo queda guardado y se usa en todas las cotizaciones. El correo se usa en «Mensaje para proveedores» (puede poner varios separados por coma).</p><div class="scroll"><table class="tbl"><thead><tr><th class="l">Proveedor</th><th>Días de crédito</th><th class="l">Correo</th><th></th></tr></thead><tbody>
   ${scfg.proveedores.map((pv,i)=>`<tr><td class="l"><input class="t" data-aprov="${i}" value="${esc(pv)}"></td><td><input data-aplazo="${esc(pv)}" inputmode="numeric" value="${num(((scfg.provCond||{})[pv]||{}).plazo)||''}" placeholder="contado"></td><td class="l"><input class="t" type="email" multiple data-amail="${esc(pv)}" value="${esc(((scfg.provCond||{})[pv]||{}).email||'')}" placeholder="ventas@proveedor.com" autocapitalize="none"></td><td><button class="x" data-adelprov="${i}" type="button" aria-label="Quitar proveedor">×</button></td></tr>`).join('')}</tbody></table></div>
   <div class="row"><button class="btn ghost sm" id="bAddProvA" type="button">+ Proveedor</button></div></section>
@@ -902,10 +1001,11 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button,td.
  if(t.matches('td.pr')&&editable(c)&&e.target.tagName!=='INPUT'){const[pid,pv]=t.dataset.sug.split('|');c.sugerido=c.sugerido||{};if(c.sugerido[pid]===pv)delete c.sugerido[pid];else c.sugerido[pid]=pv;await saveC(c);render();return}
  if(t.id==='bSugBarato'){const k=calc(c);c.sugerido={};for(const p of c.productos){let b=null;for(const pv of c.proveedores){const v=k.price(p.id,pv);if(v&&(b===null||v<k.price(p.id,b)))b=pv}if(b)c.sugerido[p.id]=b}await saveC(c);render();return}
  if(t.id==='bEnviarAprob'){const sinP=c.productos.filter(p=>!esAceite(p)&&!c.proveedores.some(pv=>num((c.precios[p.id]||{})[pv])));if(sinP.length&&!(await ask(`<p>Sin precios: <b>${esc(sinP.map(p=>p.nombre).join(', '))}</b>. ¿Enviar igual?</p>`,'Enviar')))return;
-  c.estado='por_aprobar';c.ganador=Object.assign({},c.ganador||{},c.sugerido||{});c.notaGerencia='';log(c,'Enviado a gerencia');learn(c);await saveC(c);syncSoon(100);toast('Enviado. La gerencia lo ve en «Aprobación».');location.hash='aprobar';return}
+  c.estado='por_aprobar';c.ganador=Object.assign({},c.ganador||{},c.sugerido||{});c.notaGerencia='';log(c,'Enviado a gerencia');learn(c);await saveC(c);syncSoon(100);toast('Enviado. La gerencia lo ve en «Aprobación».');await correoGerencia(c);location.hash='aprobar';return}
  if(t.id==='bAplicarReco'){const R=recomendar(c);c.ganador=c.ganador||{};for(const pid in R)c.ganador[pid]=R[pid].pv;await saveC(c);render();toast('Elegido lo recomendado. Revise y apruebe.');return}
  if(t.id==='bNuevoUsr'){formUsuario();return}
  if(t.dataset&&t.dataset.secu){formSecciones(t.dataset.secu);return}
+ if(t.id==='bAnularPases'){if(!(await ask('<p>¿Anular todos los enlaces sin contraseña enviados a gerencia? Dejarán de funcionar en equipos nuevos.</p>','Anular','bad')))return;try{const n=await anularPases();toast(n?`${n} enlace(s) anulados`:'No había enlaces activos')}catch(e){toast('No se pudo: '+e.message,true)}return}
  if(t.dataset.pwu){formUsuario(cfg.users.find(u=>u.id===t.dataset.pwu));return}
  if(t.id==='bCopiaLink'){try{await navigator.clipboard.writeText(linkGer());toast('Enlace copiado')}catch(e){toast(linkGer())}return}
  if(t.dataset.gan){const[pid,pv]=t.dataset.gan.split('|');c.ganador=c.ganador||{};c.ganador[pid]=pv;await saveC(c);render();return}
@@ -938,6 +1038,9 @@ document.addEventListener('change',async e=>{const t=e.target;const c=cur();cons
  if(t.dataset.aplazo!==undefined){const pv=t.dataset.aplazo;scfg.provCond=scfg.provCond||{};scfg.provCond[pv]=Object.assign({},scfg.provCond[pv],{plazo:num(val)});touchScfg();return}
  if(t.dataset.aprov!==undefined){const i=+t.dataset.aprov,old=scfg.proveedores[i],nv=String(val).trim().toUpperCase();if(!nv||nv===old){render();return}scfg.proveedores[i]=nv;scfg.provCond=scfg.provCond||{};if(scfg.provCond[old]){scfg.provCond[nv]=scfg.provCond[old];delete scfg.provCond[old]}touchScfg();render();return}
  if(t.id==='regC'||t.id==='regU'||t.id==='regD'){if(t.id==='regC')regC=val;else if(t.id==='regU')regU=val;else regD=+val;render();return}
+ if(t.id==='aGerUser'){scfg.gerUser=val;touchScfg();return}
+ if(t.id==='aMailCc'){scfg.mailCc=listaMails(val).join(', ');touchScfg();render();return}
+ if(t.id==='aMailGer'){scfg.mailGer=String(val).replace(/[;\s]+/g,',').replace(/,+/g,', ').replace(/^, |, $/g,'').toLowerCase();touchScfg();render();return}
  if(t.id==='aPlan'||t.id==='aCot'||t.id==='aResp'){scfg[{aPlan:'planPath',aCot:'cotPath',aResp:'respaldos'}[t.id]]=val.trim();touchScfg();return}
  if(t.closest('tr[data-ch]')){scfg.haciendas[+t.closest('tr').dataset.ch][t.dataset.f]=t.dataset.f==='n'?val.toUpperCase().trim():val.trim();touchScfg();return}
  if(!c)return;
@@ -982,11 +1085,11 @@ $('#loginForm').onsubmit=async e=>{e.preventDefault();const err=m=>{$('#lErr').t
   if(!tienePerm(u)&&navigator.onLine&&dbxOn()){try{await syncScfg()}catch(x){}}
   if(!tienePerm(u))return err('Su usuario no tiene permiso para Sigatoka Cotizaciones. Pida a un superusuario que lo active en Ajustes.');
   enter(u)}finally{$('#lBtn').disabled=false;$('#lBtn').textContent='Entrar'}};
-function enter(u){me=u;localStorage.setItem('sgt_sess',u.id);localStorage.setItem('evl_lastUser',u.usuario);document.body.classList.remove('out');applyMe();if(!curId)pickDefault();render();syncSoon(600)}
+function enter(u){if(!/pase=/.test(location.hash)&&!entrandoPase)localStorage.removeItem('sgt_pase_exp');me=u;localStorage.setItem('sgt_sess',u.id);localStorage.setItem('evl_lastUser',u.usuario);document.body.classList.remove('out');applyMe();if(!curId)pickDefault();render();syncSoon(600)}
 function applyMe(){const ini=String(me.nombre||me.usuario||'?').split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase();
  const rol=esSuper(me)?'Superusuario':can('aprobar')&&can('compras')?'Compras y gerencia':can('aprobar')?'Gerencia':can('compras')?'Compras':'Consulta';
  $('#meName').textContent=$('#mName').textContent=me.nombre;$('#meRole').textContent=$('#mRole').textContent=rol;$('#ava').textContent=$('#ava2').textContent=ini}
-function logout(){$('#mMenu').classList.add('hide');me=null;localStorage.removeItem('sgt_sess');showLogin()}
+function logout(){$('#mMenu').classList.add('hide');me=null;localStorage.removeItem('sgt_sess');localStorage.removeItem('sgt_pase_exp');showLogin()}
 $('#bLogout').onclick=logout;$('#bLogout2').onclick=logout;
 const doSync=async()=>{$('#mMenu').classList.add('hide');cfg.cfgRev=null;if(!scfg.dirty)scfg.rev=null;await syncNow(true);try{const r=await navigator.serviceWorker?.getRegistration();if(r)await r.update()}catch(e){}};
 $('#bSync').onclick=doSync;$('#bSync2').onclick=doSync;
@@ -1007,6 +1110,8 @@ setInterval(()=>{if(me&&!DBX.busy)syncNow(false)},45000);
 (async()=>{const c=await DB.get('kv','cfg');if(c)cfg=Object.assign(cfg,c);const s=await DB.get('kv','scfg');if(s)scfg=Object.assign(JSON.parse(JSON.stringify(SCFG0)),s);
  for(const x of await DB.all('ciclos'))ciclos[x.id]=x;
  if(!cfg.users.length||!dbxOn())await bootEval();instUI();netUI();
+ if(/pase=/.test(location.hash)){const pz=await entrarConPase();if(pz){instUI();if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});return}}
+ const pexp=+localStorage.getItem('sgt_pase_exp')||0;if(pexp&&Date.now()>pexp){localStorage.removeItem('sgt_pase_exp');localStorage.removeItem('sgt_sess')}
  const sid=localStorage.getItem('sgt_sess');const u=sid&&cfg.users.find(x=>x.id===sid&&x.act!==false);
  if(u&&tienePerm(u)){me=u;document.body.classList.remove('out');applyMe();pickDefault();render();syncSoon(800);await planCallback()}else showLogin();
  if('serviceWorker' in navigator){const had=!!navigator.serviceWorker.controller;navigator.serviceWorker.register('sw.js').catch(()=>{});navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had)location.reload()})}
