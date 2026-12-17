@@ -405,6 +405,12 @@ function abrirMail(modo,to,cc,asu,body){const q=k=>encodeURIComponent(k);localSt
  const base=modo==='hot'?'https://outlook.live.com/mail/0/deeplink/compose':'https://outlook.office.com/mail/deeplink/compose';
  const w=window.open(`${base}?to=${q(to.join(';'))}${cc.length?'&cc='+q(cc.join(';')):''}&subject=${q(asu)}${body?'&body='+q(body):''}`,'_blank');
  if(!w){toast('El navegador bloqueó la ventana: permita ventanas emergentes para este sitio y vuelva a presionar',true);return false}return true}
+const esMovil=()=>/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+/* borrador de correo (.eml) con formato: Outlook / Correo de Windows lo abren como correo nuevo listo para enviar */
+function borradorEml(to,cc,asu,html,nombre){const b64=t=>{const u=new TextEncoder().encode(t);let x='';for(let i=0;i<u.length;i+=0x8000)x+=String.fromCharCode(...u.subarray(i,i+0x8000));return btoa(x)};
+ const cuerpo=b64(`<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>${html}</body></html>`).replace(/.{1,76}/g,m=>m+'\r\n');
+ const eml=[`To: ${to.join(', ')}`,cc.length?`Cc: ${cc.join(', ')}`:'',`Subject: =?UTF-8?B?${b64(asu)}?=`,'X-Unsent: 1','MIME-Version: 1.0','Content-Type: text/html; charset=UTF-8','Content-Transfer-Encoding: base64','',cuerpo].filter((l,i)=>l!==''||i>6).join('\r\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([eml],{type:'message/rfc822'}));a.download=(nombre||'correo')+'.eml';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}
 const listaMails=v=>String(v||'').split(/[,;\s]+/).map(x=>x.trim().toLowerCase()).filter(x=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
 const mailsGer=()=>listaMails(scfg.mailGer);
 /* en copia (CC) de los correos a proveedores y a gerencia; se guarda en la configuración (Dropbox), no en el código */
@@ -431,10 +437,7 @@ ${obs?NL+obs+NL:''}
 Para revisar el comparativo y elegir los proveedores, ingrese a este enlace (no pide usuario ni contraseña):
 ${link}
 
-Quedo atento a sus comentarios y, sobre todo, a su confirmación respecto al proveedor con el que se autoriza realizar la compra, para proceder con la gestión correspondiente.
-
-Saludos cordiales,
-${(me&&me.nombre)||''}`}
+Quedo atento a sus comentarios y, sobre todo, a su confirmación respecto al proveedor con el que se autoriza realizar la compra, para proceder con la gestión correspondiente.`}
 function htmlGerencia(c,obs,link){let{k,PV,prods,fs,totRec,opv}=datosGer(c);const e=esc;
  /* cuadro como el de la hoja de cálculo: dosificación, un bloque por proveedor, variación, total y costo por hectárea */
  const F='font-family:Calibri,Arial,sans-serif;font-size:12px;';const bd='border:1px solid #8c8c8c;';
@@ -475,7 +478,7 @@ function htmlGerencia(c,obs,link){let{k,PV,prods,fs,totRec,opv}=datosGer(c);cons
  ${prods.map((x,i)=>`<p style="font-family:Calibri,Arial,sans-serif;font-size:14px;margin:10px 0 4px"><b>${i+1}. ${e(x.p.nombre)}${x.p.ing?' ('+e(x.p.ing)+')':''}</b> · ${e(f0n(x.q))} ${e(x.p.u||'')}</p><ul style="font-family:Calibri,Arial,sans-serif;font-size:14px;margin:0">${x.ops.length?x.ops.map(o=>`<li><b>${e(o.pv)}:</b> ${e(usd(o.pr))} por ${uPor(x.p.u)}${num(o.d.plazo)?', '+o.d.plazo+' días de crédito':''}${o.d.ben?', '+e(o.d.ben):''}${o.pv===x.rec?' <b style="color:#1e7b34">← recomendado</b>':''}.</li>`).join(''):'<li>Sin cotizaciones.</li>'}</ul>${x.rec&&x.motivo?`<p style="font-family:Calibri,Arial,sans-serif;font-size:13px;color:#555;margin:2px 0 0 22px">Motivo: ${e(x.motivo)}</p>`:''}`).join('')}
  ${obs?p(e(obs).replace(/\n/g,'<br>')):''}
  ${p(`Para revisar el comparativo y elegir los proveedores, ingrese aquí (no pide usuario ni contraseña): <a href="${e(link)}">Aprobar ciclo ${e(c.ciclo)}</a>`)}
- ${p('Quedo atento a sus comentarios y, sobre todo, a su confirmación respecto al proveedor con el que se autoriza realizar la compra, para proceder con la gestión correspondiente.')}${p('Saludos cordiales,<br>'+e((me&&me.nombre)||''))}</div>`}
+ ${p('Quedo atento a sus comentarios y, sobre todo, a su confirmación respecto al proveedor con el que se autoriza realizar la compra, para proceder con la gestión correspondiente.')}</div>`}
 
 /* ---- enlace de gerencia sin contraseña («pase»): llave aleatoria que va solo en el enlace (después del #, no llega a ningún servidor).
    En el llavero queda cifrado con esa llave; vence en 15 días y se puede anular en Ajustes. Entra como el usuario de gerencia elegido. */
@@ -508,7 +511,7 @@ async function correoGerencia(c){const to=mailsGer();const cc=mailsCc(to);const 
   <label>Observaciones (opcional: muestras, compromisos, acuerdos con el Ing., etc.)<textarea id="gObs" rows="4" style="width:100%;font:inherit" placeholder="Ej.: Icapar está dispuesto a realizar la toma de muestras de raíces antes de la fumigación y repetir el muestreo después de 45 días."></textarea></label>
   <details><summary>Ver cómo queda el correo</summary><div id="gPrev" style="background:#fff;color:#111;padding:10px;border-radius:8px;overflow:auto;max-height:50vh"></div></details>
   ${selModoMail('gModo')}
-  <p class="sub">Al presionar <b>Abrir correo</b> se copia el correo con el cuadro y se abre un correo nuevo ya dirigido: haga clic en el cuerpo y presione <b>Ctrl+V</b> (en el celular: mantener presionado › Pegar) y luego Enviar.</p>
+  <p class="sub"><b>App de correo (computadora):</b> se descarga el correo completo, con el cuadro y las negritas; al abrirlo queda listo en Outlook para Enviar. <b>Outlook web, Hotmail o celular:</b> se abre el correo ya dirigido y el contenido queda copiado: haga clic en el cuerpo y pegue (Ctrl+V).</p>
   <div class="row wrap"><button class="btn pri" id="bGerHot" type="button">✉ Abrir correo</button></div>`,'Cerrar','ghost');
  let link=linkGer(),listo=!gu;
  if(gu)crearPase(c).then(p=>{link=p.link;listo=true;prev();const e=$('#gPase');if(e)e.textContent='✓ Enlace listo.';log(c,'Enlace sin contraseña para '+p.u.nombre+' (vence '+fdl(new Date(p.exp).toISOString().slice(0,10))+')')}).catch(e=>{listo=true;const x=$('#gPase');if(x)x.textContent='No se pudo crear el enlace sin contraseña ('+e.message+'): se enviará el enlace normal.'});
@@ -518,9 +521,10 @@ async function correoGerencia(c){const to=mailsGer();const cc=mailsCc(to);const 
   const obs=$('#gObs').value.trim(),asu=$('#gAsunto').value,html=htmlGerencia(c,obs,link),txt=textoGerencia(c,obs,link);
   let cp;try{cp=navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([txt],{type:'text/plain'})})])}catch(x){cp=Promise.reject(x)}
   const modo=$('#gModo').value;
-  /* la app de correo no recibe tablas: ahí va el texto; en Outlook web se pega el cuadro con Ctrl+V */
-  if(!abrirMail(modo,to,cc,asu,modo==='app'?txt:''))return;
-  cp.then(()=>toast(modo==='app'?'Se abrió la app de correo con el texto. Si quiere el cuadro con colores, borre el texto y presione Ctrl+V.':'Correo copiado con el cuadro: en el correo nuevo haga clic en el cuerpo, Ctrl+V y Enviar'))
+  if(modo==='app'&&!esMovil()){borradorEml(to,cc,asu,html,`Aprobacion ciclo ${c.ciclo} Sigatoka`);localStorage.setItem('sgt_mail_modo','app');cp.catch(()=>{});toast('Se descargó el correo listo (con el cuadro): ábralo y se abre en su app de correo para presionar Enviar',false);log(c,'Correo de aprobación a '+to.join(', '));saveC(c);return}
+  /* web y celular: se abre el correo vacío y se pega el cuadro con formato */
+  if(!abrirMail(modo,to,cc,asu,''))return;
+  cp.then(()=>toast('Correo copiado con el cuadro: en el correo nuevo haga clic en el cuerpo, pegue (Ctrl+V o mantener presionado › Pegar) y Enviar'))
    .catch(()=>navigator.clipboard.writeText(txt).then(()=>toast('Texto copiado: péguelo en el correo con Ctrl+V')).catch(()=>toast('No se pudo copiar: use «Ver cómo queda el correo», seleccione y copie',true)));
   log(c,'Correo de aprobación a '+to.join(', '));saveC(c)};
  await pr}
