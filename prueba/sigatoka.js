@@ -456,9 +456,9 @@ function filasPlan(c){const out=[],warn=[];
  return{out,warn}}
 function vPlan(c){const{out,warn}=filasPlan(c);const ok=['aprobado','excel','fumigado'].includes(c.estado);const ex=c.excel;const fu=c.fumigado||{};const puedeF=['excel','fumigado'].includes(c.estado)&&can('compras');
  let h=`<section class="card glass excel">${escena('sm')}<div><h2>Plan Sigatoka interno <span class="chip">PRUEBA</span></h2>
- <p class="sub">Ya no se usa el Excel de Dropbox. Al <b>aprobar</b> la gerencia, el ciclo se escribe solo en el plan interno (misma estructura del PLAN SIGATOKA: días del ciclo, área, productos, precio en la semana de aplicación) y la fila queda en <b>azul</b> (programado). «Ya se fumigó» la pone en <b>negro</b> con la fecha real. «Descargar plan Sigatoka» baja el Excel completo con el mismo formato.</p>
+ <p class="sub">Ya no se usa el Excel de Dropbox. Al <b>aprobar</b> la gerencia, el ciclo se escribe solo en el plan interno (misma estructura del PLAN SIGATOKA: días del ciclo, área, productos, precio en la semana de aplicación) y la fila queda en <b>azul</b> (programado). «Ya se fumigó» la pone en <b>negro</b> con la fecha real. Siempre es el mismo archivo (no se crean copias) y el dashboard lo muestra al momento. «Descargar plan Sigatoka» baja el plan completo o el pedido de una semana.</p>
  ${!planOn()?`<div class="msg bad">Falta conectar el Dropbox de los Excel (Ajustes, superusuario).</div>`:''}
- <div class="row wrap"><button class="btn ghost big" id="bBajarPlan" type="button">⬇ Descargar plan Sigatoka</button>${ok&&can('compras')?`<button class="btn pri big" id="bLlenar" type="button">⚡ ${ex?'Volver a llenar en el plan':'Llenar en el plan'}</button>`:''}${puedeF?`<button class="btn ok big" id="bFumigo" type="button" ${planOn()?'':'disabled'}>✓ Ya se fumigó</button>`:''}${!ok?'<span class="chip">Se habilita cuando la gerencia aprueba</span>':''}</div></div></section>`;
+ <div class="row wrap"><button class="btn ghost big" id="bBajarPlan" type="button">⬇ Descargar plan Sigatoka</button>${ok&&can('compras')?`<button class="btn pri big" id="bLlenar" type="button">⚡ ${ex?'Volver a llenar en el plan':'Llenar en el plan'}</button>`:''}${puedeF?`<button class="btn ok big" id="bFumigo" type="button">✓ Ya se fumigó</button>`:''}<a class="btn ghost big" href="../dashboard/">📊 Ver dashboard</a>${!ok?'<span class="chip">Se habilita cuando la gerencia aprueba</span>':''}</div></div></section>`;
  if(ex)h+=`<section class="card glass"><h2>Último llenado · ${fdt(ex.t)} · ${esc(ex.por||'')}</h2><ul class="log">${(ex.lineas||[]).map(l=>`<li class="${/^ERROR|^AVISO/.test(l)?'bad':''}">${esc(l)}</li>`).join('')}</ul></section>`;
  if(warn.length)h+=`<div class="msg bad">${warn.map(esc).join('<br>')}</div>`;
  h+=`<section class="card glass"><h2>Lo que se escribe en el plan</h2><div class="scroll"><table class="tbl stack"><thead><tr><th class="l">Pestaña</th><th class="l">Tipo</th><th>Ciclo</th><th class="l">Fecha</th><th>Sem.</th><th>Área</th><th class="l">Productos (dosis/ha)</th><th class="l">En el plan</th></tr></thead><tbody>
@@ -713,9 +713,9 @@ async function llenarPlan(c,lineas){const{out,warn}=filasPlan(c);warn.forEach(w=
   for(const f of filas){const sh=X.sheets.find(s=>s.name===f.hoja);if(!sh){L.push(`ERROR ${f.hoja}: no existe la pestaña`);continue}
    try{const xml=await X.zip.file(sh.file).async('string');X.zip.file(sh.file,escribirFila(xml,f,L,S,{modo:fu[f.hoja]?'hecho':'prog'}),{createFolders:false});n++}catch(e){L.push(`ERROR ${f.hoja}: ${e.message}`)}}
   if(!n){lineas.push(...L);return 0}await cerrarTablas(X);quitarCalcChain(X);
-  try{await respaldar(path);await cerrarXlsx(X,path);lineas.push(...L);return n}catch(e){if(e.status===409&&intento===0)continue;throw e}}}
+  try{await cerrarXlsx(X,path);lineas.push(...L);return n}catch(e){if(e.status===409&&intento===0)continue;throw e}}}
 async function respaldar(path){const ts=new Date().toISOString().replace(/[-:]/g,'').slice(0,15);const nm=path.split('/').pop().replace(/\.xlsx$/i,'');
- try{await planRpc('files/copy_v2',{from_path:path,to_path:`${RESP_INT}/${nm} ${ts}.xlsx`,autorename:true})}catch(e){throw new Error('No se pudo guardar el respaldo: '+String(e.message).slice(0,120))}}
+ try{await planRpc('files/copy_v2',{from_path:path,to_path:`${scfg.respaldos}/${nm} ${ts}.xlsx`,autorename:true})}catch(e){throw new Error('No se pudo guardar el respaldo: '+String(e.message).slice(0,120))}}
 /* hoja COT. CICLO (n) en Cotizaciones a Proveedores */
 function filasCot(c){const k=calc(c);const P=c.productos,g=c.ganador;const av=P.filter(p=>p.avion),dr=P.filter(p=>p.dron);const R=[];
  R.push([{v:`VIESFRUT S.A - FRUTESCA SIGATOKA CICLO ${c.ciclo} - ${c.anio}`,s:'t'}]);R.push([{v:'Generado por Ciclos Sigatoka · '+fdt(Date.now())+(c.aprobadoPor?' · aprobó '+c.aprobadoPor:''),s:'n'}]);R.push([]);
@@ -766,7 +766,7 @@ function planInterno(c,manual){const p=intQ.then(async()=>{const lineas=[];let n
  try{n=await llenarPlan(c,lineas)}catch(e){lineas.push('ERROR plan interno: '+(e.status===409?'el plan cambió mientras se llenaba; intente otra vez':String(e.message).slice(0,200)))}
  const ok=n>0&&!lineas.some(l=>/^ERROR/.test(l));c.excel={t:Date.now(),por:me?me.nombre:'',ok,lineas};if(ok&&c.estado==='aprobado')c.estado='excel';
  log(c,ok?'Plan interno lleno (programado, azul)':'Plan interno con errores');await saveC(c);syncSoon(200);netUI();render();
- if(manual||!ok)toast(ok?'Listo: el ciclo quedó en el plan interno.':'Hubo problemas al llenar el plan interno: revise el detalle.',!ok)});intQ=p.catch(()=>{});return p}
+ const nf=Object.keys(c.fumigado||{}).length;if(manual||!ok)toast(ok?`Verificado: ${n} fila(s) del ciclo ${c.ciclo} en el plan, semana ${isoWeek(c.fecha)}, en azul${nf?` (${nf} fumigada(s) en negro)`:''}. Mismo archivo, sin copias.`:'Hubo problemas al llenar el plan interno: revise el detalle.',!ok)});intQ=p.catch(()=>{});return p}
 async function bajarPlan(){toast('Descargando el plan…');try{const r=await dbxDown(PLAN_INT);const b=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(b);
  a.download='PLAN SIGATOKA VIESFRUT '+new Date().toISOString().slice(0,10)+'.xlsx';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
  catch(e){toast('No se pudo descargar: '+String(e.message).slice(0,120),true)}}
@@ -819,7 +819,7 @@ async function marcarPlan(c,sel,lineas){const{out}=filasPlan(c);const path=PLAN_
   for(const s of sel){const base=out.find(o=>o.hoja===s.hoja);if(!base)continue;const f=Object.assign({},base,{fecha:s.fecha});const sh=X.sheets.find(x=>x.name===f.hoja);if(!sh){L.push(`ERROR ${f.hoja}: no existe la pestaña`);continue}
    try{const xml=await X.zip.file(sh.file).async('string');X.zip.file(sh.file,escribirFila(xml,f,L,S,{modo:'hecho',soloColor:true}),{createFolders:false});n++;s.ok=true}catch(e){L.push(`ERROR ${f.hoja}: ${e.message}`)}}
   if(!n){lineas.push(...L);return 0}await cerrarTablas(X);quitarCalcChain(X);
-  try{await respaldar(path);await cerrarXlsx(X,path);lineas.push(...L);return n}catch(e){if(e.status===409&&intento===0){sel.forEach(s=>delete s.ok);continue}throw e}}}
+  try{await cerrarXlsx(X,path);lineas.push(...L);return n}catch(e){if(e.status===409&&intento===0){sel.forEach(s=>delete s.ok);continue}throw e}}}
 async function yaFumigo(){const c=cur();if(!c||!planOn())return;const{out}=filasPlan(c);const fu=c.fumigado||{};
  const html=`<h3>Ya se fumigó · ciclo ${esc(c.ciclo)}</h3><p class="sub">Marque las haciendas fumigadas y corrija la fecha si fue otro día. Esas filas quedan en negro en el PLAN.</p>
  <div class="fumlist">${out.map((r,i)=>`<label class="fum"><input type="checkbox" data-fi="${i}" ${fu[r.hoja]?'':'checked'}><span><b>${esc(r.hoja)}</b><small>${esc(r.modo)} · ${f1(r.area)} ha${fu[r.hoja]?' · ya marcada':''}</small></span><input type="date" data-fd="${i}" value="${esc((fu[r.hoja]||{}).fecha||r.fecha)}"></label>`).join('')}</div>`;
@@ -880,9 +880,9 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button,td.
  if(t.id==='bDevolver'){if(!(await ask('<h3>Devolver a compras</h3><textarea id="tNota" rows="3" placeholder="Qué hay que revisar"></textarea>','Devolver','bad')))return;c.notaGerencia=($('#tNota')||{}).value||'';c.estado='devuelto';log(c,'Devuelto: '+c.notaGerencia);await saveC(c);syncSoon(100);render();return}
  if(t.id==='bReabrir'){if(!(await ask('<p>¿Reabrir? Vuelve a «Por aprobar». Si ya se llenó el Excel, al llenarlo otra vez se sobrescriben esas filas.</p>','Reabrir')))return;c.estado='por_aprobar';c.aprobadoPor=null;c.aprobadoEn=null;log(c,'Reabierto');await saveC(c);render();return}
  if(t.id==='bLlenar'){planInterno(c,true);return}
- if(t.id==='bBajarPlan'){bajarPlan();return}
+ if(t.id==='bBajarPlan'){abrirDescarga();return}
  if(t.id==='bFumigo'){yaFumigo();return}
- if(t.id==='bXlsx'){bajarXlsx(c).catch(x=>toast(x.message,true));return}
+ if(t.id==='bXlsx'){cotizacionXlsx(c).catch(x=>toast(x.message,true));return}
  if(t.id==='bPlanCon'){planConnect();return}
  if(t.id==='bAddCH'){scfg.haciendas.push({n:'',emp:'VIESFRUT',avion:'',dron:''});touchScfg();render();return}
  if(t.dataset.delch){scfg.haciendas.splice(+t.dataset.delch,1);touchScfg();render();return}

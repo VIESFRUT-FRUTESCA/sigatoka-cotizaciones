@@ -76,7 +76,7 @@
 <script>
 (function(){
  function abrir(n,up){return new Promise(function(ok,ko){var r=indexedDB.open(n,1);r.onupgradeneeded=function(){var d=r.result;if(up)up(d)};r.onsuccess=function(){ok(r.result)};r.onerror=function(){ko(r.error)}})}
- function arrancar(){var s=document.createElement('script');s.src='sigatoka.js?v='+Date.now();document.body.appendChild(s)}
+ function arrancar(){var s=document.createElement('script');s.src='sigatoka.js?v='+Date.now();s.onload=function(){var x=document.createElement('script');x.src='extras.js?v='+Date.now();document.body.appendChild(x)};document.body.appendChild(s)}
  if(!localStorage.getItem('sgt_prueba_sess')&&localStorage.getItem('sgt_sess'))localStorage.setItem('sgt_prueba_sess',localStorage.getItem('sgt_sess'));
  Promise.all([abrir('sigatoka-prueba',function(d){d.createObjectStore('kv');d.createObjectStore('ciclos',{keyPath:'id'})}),abrir('sigatoka-ciclos',function(d){d.createObjectStore('kv');d.createObjectStore('ciclos',{keyPath:'id'})})]).then(function(dbs){
   return new Promise(function(ok){var g=dbs[0].transaction('kv').objectStore('kv').get('cfg');g.onsuccess=function(){if(g.result)return ok();
