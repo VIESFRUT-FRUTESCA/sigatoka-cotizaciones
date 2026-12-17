@@ -7,6 +7,7 @@
 <title>Programa de Sigatoka · Viesfrut</title>
 <meta name="robots" content="noindex">
 <style>#pruebaAviso{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:9999;background:#f2c94c;color:#1d4a2c;font:600 13px system-ui,sans-serif;padding:7px 14px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.25);white-space:nowrap}</style>
+<script src="asistente.js"></script>
 <script src="datos.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
 <style>
@@ -527,7 +528,7 @@ function poll(){google.script.run.withSuccessHandler(s=>{if(s!==stamp)load();}).
 ['fHac','fTipo','fCyc','fSem'].forEach(id=>$(id).addEventListener('change',e=>{S[{fHac:'hac',fTipo:'tipo',fCyc:'cyc',fSem:'sem'}[id]]=e.target.value;render();}));
 $('fBase').addEventListener('change',e=>{S.base=+e.target.value;render();});
 $('fComp').addEventListener('change',e=>{S.comp=+e.target.value;render();});
-$('btnR').addEventListener('click',()=>{$('status').textContent='Revisando el Excel de Dropbox…';$('dot').classList.add('on');google.script.run.withSuccessHandler(()=>load()).withFailureHandler(e=>{$('status').textContent='Error con Dropbox: '+e.message;load();}).actualizarDesdeDropbox();});
+$('btnR').addEventListener('click',()=>{$('status').textContent='Actualizando datos…';$('dot').classList.add('on');google.script.run.withSuccessHandler(()=>load()).withFailureHandler(e=>{$('status').textContent='Error con Dropbox: '+e.message;load();}).actualizarDesdeDropbox();});
 $('tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.tab=b.dataset.t;
   [...$('tabs').children].forEach(x=>x.setAttribute('aria-selected',x===b));render();});
 $('main').addEventListener('click',e=>{const tr=e.target.closest('tr.g');if(!tr)return;S.open[tr.dataset.k]=!S.open[tr.dataset.k];render();});
@@ -550,7 +551,7 @@ $('modal').addEventListener('click',e=>{if(e.target.id=='modal')$('modal').class
 const AIH=[];let aiBusy=false;
 const aiAdd=(cls,html)=>{const d=document.createElement('div');d.className='ai-m '+cls;d.innerHTML=html;$('aiMsgs').appendChild(d);$('aiMsgs').scrollTop=1e9;return d;};
 const md=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/^#{1,4}\s*(.+)$/gm,'<b>$1</b>').replace(/^\s*[-*•]\s+/gm,'• ').replace(/\n/g,'<br>');
-const SUG=['¿Cuánto es el PPTO 2027 por hacienda?','¿Qué producto pesa más en 2027?','Compara Real 2026 vs PPTO 2027 en El Porvenir','¿Cuál es el ciclo más caro de 2027?'];
+const SUG=['¿Cuál es el ciclo más caro de 2026?','Hectáreas fumigadas en el ciclo 29 por hacienda','Compara Real 2026 vs PPTO 2026 por hacienda','¿Qué producto pesa más en 2027?','USD por hectárea por hacienda en Real 2026','Ayuda'];
 $('main').addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(!b)return;b.disabled=true;google.script.run.withSuccessHandler(v=>{VISTAS=v||[];syncTabsVistas();render();}).borrarVista(b.dataset.del);});
 cargarVistas();cargarLayout();
 $('aiMic').addEventListener('click',dictar);$('aiVoz').addEventListener('click',()=>{VOZ=!VOZ;vozIcono();if(!VOZ){CONV=false;try{speechSynthesis.cancel();}catch(e){}try{const N=nativo();if(N)N.callar();}catch(e){}}});

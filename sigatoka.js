@@ -78,11 +78,15 @@ const cid=c=>c.anio+'-'+pad(c.ciclo);
 const ordC=(a,b)=>(b.anio*100+(+b.ciclo))-(a.anio*100+(+a.ciclo));
 
 /* ================= usuarios y permisos ================= */
-const PERMS=[['compras','Compras: recomendación, precios y llenar Excel'],['aprobar','Gerencia: aprobar proveedores'],['ver','Solo consultar']];
+const PERMS=[['admin','Superusuario: todo, incluidos Ajustes y usuarios'],['compras','Compras: recomendación, precios y llenar Excel'],['aprobar','Gerencia: aprobar proveedores'],['ver','Solo consultar']];
+/* secciones que se le pueden dar o quitar a cada usuario (si no se eligen, ve las de su rol) */
+const SECS=[['inicio','Inicio'],['recomendacion','Recomendación'],['precios','Precios'],['aprobar','Aprobación'],['cotizacion','Cotización'],['plan','Plan'],['dashboard','Dashboard']];
 const findUser=u=>cfg.users.find(x=>String(x.usuario).trim().toLowerCase()===String(u).trim().toLowerCase());
 const permOf=u=>(u&&scfg.permisos&&scfg.permisos[u.id])||{};
 const tienePerm=u=>!!u&&u.act!==false&&(u.super||PERMS.some(([k])=>permOf(u)[k]));
-const can=p=>!!me&&me.act!==false&&(me.super||(p!=='super'&&!!permOf(me)[p]));
+const esSuper=u=>!!u&&(u.super||!!permOf(u).admin);
+const can=p=>!!me&&me.act!==false&&(esSuper(me)||(p!=='super'&&!!permOf(me)[p]));
+const secOk=k=>{if(!me)return false;if(esSuper(me)||k==='ajustes')return true;const s=permOf(me).sec;return !Array.isArray(s)||s.includes(k)};
 async function hashPass(pass,salt){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveBits']);const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:new TextEncoder().encode(salt),iterations:120000},k,256);return hex(bits)}
 async function checkLocal(usuario,pw){const u=findUser(usuario);if(!u||u.act===false||!u.hash)return null;return (await hashPass(pw,u.salt))===u.hash?u:null}
 
@@ -123,7 +127,7 @@ async function syncScfg(){let meta=null;try{meta=await dbxRpc('files/get_metadat
 const touchScfg=()=>{scfg.u=Date.now();scfg.dirty=1;saveScfg();syncSoon(300)};
 
 /* ciclos /sigatoka/ciclos/<id>.json: gana la versión más nueva */
-async function saveC(c){c.u=Date.now();c.sync=0;ciclos[c.id]=c;await DB.put('ciclos',c);syncSoon(900)}
+async function saveC(c){c.u=Date.now();c.sync=0;ciclos[c.id]=c;await DB.put('ciclos',c);syncSoon(900);try{(window.__bc=window.__bc||new BroadcastChannel('sigatoka')).postMessage(c.id)}catch(e){}}
 async function pullCiclos(){let res;try{res=await dbxRpc('files/list_folder',{path:'/sigatoka/ciclos'})}catch(e){if(e.status===409)return;throw e}
  let ents=res.entries;while(res.has_more){res=await dbxRpc('files/list_folder/continue',{cursor:res.cursor});ents=ents.concat(res.entries)}
  let ch=false;for(const en of ents){if(en['.tag']!=='file'||!/\.json$/.test(en.name))continue;const id=en.name.replace(/\.json$/,'');const l=ciclos[id];
@@ -241,9 +245,9 @@ const ICO={
  plan:'<path d="M4 3h11l5 5v13H4zM8 13l2.5 3L16 10"/>',
  ajustes:'<path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zm8.6-3.5l1.9-1.5-2-3.4-2.3.8a7 7 0 0 0-1.7-1L16 4.5h-4l-.5 2.4a7 7 0 0 0-1.7 1l-2.3-.8-2 3.4 1.9 1.5a7 7 0 0 0 0 2l-1.9 1.5 2 3.4 2.3-.8c.5.4 1.1.7 1.7 1l.5 2.4h4l.5-2.4c.6-.3 1.2-.6 1.7-1l2.3.8 2-3.4-1.9-1.5a7 7 0 0 0 0-2z"/>'};
 const VIEWS=[['inicio','Inicio','ver*'],['recomendacion','Recomendación','ver*'],['precios','Precios','ver*'],['aprobar','Aprobación','ver*'],['cotizacion','Cotización','ver*'],['plan','Plan','ver*'],['ajustes','Ajustes','super']];
-const soloGer=()=>!!me&&!me.super&&can('aprobar')&&!can('compras');
+const soloGer=()=>!!me&&!esSuper(me)&&can('aprobar')&&!can('compras')&&!Array.isArray(permOf(me).sec);
 const GERV=['inicio','aprobar','cotizacion'];
-const canV=(p,k)=>(p==='super'?can('super'):tienePerm(me))&&(!k||!soloGer()||GERV.includes(k));
+const canV=(p,k)=>(p==='super'?can('super'):tienePerm(me))&&(!k||!soloGer()||GERV.includes(k))&&(!k||secOk(k));
 const svg=k=>`<svg viewBox="0 0 24 24" aria-hidden="true">${ICO[k]}</svg>`;
 let view='inicio';
 function navUI(){const pend=Object.values(ciclos).filter(c=>!c.borrado&&c.estado==='por_aprobar').length;
@@ -251,6 +255,8 @@ function navUI(){const pend=Object.values(ciclos).filter(c=>!c.borrado&&c.estado
  $('#nav').innerHTML=VIEWS.filter(v=>canV(v[2],v[0])).map(([k,t])=>`<a href="#${k}" class="${view===k?'act':''}">${svg(k)}<span>${t}</span>${b(k)}</a>`).join('');
  $('#tabbar').style.gridTemplateColumns=soloGer()?'repeat(3,1fr)':'';$('#tabbar').innerHTML=VIEWS.filter(v=>v[0]!=='ajustes'&&v[0]!=='plan'&&canV(v[2],v[0])).map(([k,t])=>`<a href="#${k}" class="${view===k?'act':''}">${svg(k)}<span>${t==='Recomendación'?'Receta':t}</span>${b(k)}</a>`).join('');
  document.querySelectorAll('#mMenu [data-p]').forEach(a=>a.classList.toggle('hide',!can(a.dataset.p)));
+ document.querySelectorAll('a[href="dashboard/"]').forEach(a=>a.classList.toggle('hide',!secOk('dashboard')));
+ document.querySelectorAll('#mMenu a[href="#plan"]').forEach(a=>a.classList.toggle('hide',!secOk('plan')));
  document.title=(pend?`(${pend}) `:'')+'Viesfrut · Sigatoka Cotizaciones'}
 
 function selector(){const L=Object.values(ciclos).filter(c=>!c.borrado);const c=cur();
@@ -458,9 +464,9 @@ function filasPlan(c){const out=[],warn=[];
  return{out,warn}}
 function vPlan(c){const{out,warn}=filasPlan(c);const ok=['aprobado','excel','fumigado'].includes(c.estado);const ex=c.excel;const fu=c.fumigado||{};const puedeF=['excel','fumigado'].includes(c.estado)&&can('compras');
  let h=`<section class="card glass excel">${escena('sm')}<div><h2>Plan Sigatoka interno</h2>
- <p class="sub">Ya no se usa el Excel de Dropbox. Al <b>aprobar</b> la gerencia, el ciclo se escribe solo en el plan interno (misma estructura del PLAN SIGATOKA: días del ciclo, área, productos, precio en la semana de aplicación) y la fila queda en <b>azul</b> (programado). «Ya se fumigó» la pone en <b>negro</b> con la fecha real. Siempre es el mismo archivo (no se crean copias) y el dashboard lo muestra al momento. «Descargar plan Sigatoka» baja el plan completo o el pedido de una semana.</p>
+
  ${!planOn()?`<div class="msg bad">Falta conectar el Dropbox de los Excel (Ajustes, superusuario).</div>`:''}
- <div class="row wrap"><button class="btn ghost big" id="bBajarPlan" type="button">⬇ Descargar plan Sigatoka</button>${ok&&can('compras')?`<button class="btn pri big" id="bLlenar" type="button">⚡ ${ex?'Volver a llenar en el plan':'Llenar en el plan'}</button>`:''}${puedeF?`<button class="btn ok big" id="bFumigo" type="button">✓ Ya se fumigó / cambiar</button>`:''}<a class="btn ghost big" href="dashboard/">📊 Ver dashboard</a>${!ok?'<span class="chip">Se habilita cuando la gerencia aprueba</span>':''}</div></div></section>`;
+ <div class="row wrap"><button class="btn ghost big" id="bBajarPlan" type="button">⬇ Descargar plan Sigatoka</button>${ok&&can('compras')?`<button class="btn pri big" id="bLlenar" type="button">⚡ ${ex?'Volver a llenar en el plan':'Llenar en el plan'}</button>`:''}${puedeF?`<button class="btn ok big" id="bFumigo" type="button">✓ Ya se fumigó / cambiar</button>`:''}${secOk('dashboard')?'<a class="btn ghost big" href="dashboard/">📊 Ver dashboard</a>':''}${!ok?'<span class="chip">Se habilita cuando la gerencia aprueba</span>':''}</div></div></section>`;
  if(ex){const er=[];for(const l of ex.lineas||[]){if(/^— /.test(l))break;if(/^ERROR|^AVISO/.test(l))er.push(l)}if(er.length)h+=`<div class="msg bad">${er.map(esc).join('<br>')}<br><small>Detalle completo en Ajustes › Registro de cambios.</small></div>`}
  if(warn.length)h+=`<div class="msg bad">${warn.map(esc).join('<br>')}</div>`;
  h+=`<section class="card glass"><h2>Lo que se escribe en el plan</h2><div class="scroll"><table class="tbl stack"><thead><tr><th class="l">Pestaña</th><th class="l">Tipo</th><th>Ciclo</th><th class="l">Fecha</th><th>Sem.</th><th>Área</th><th class="l">Productos (dosis/ha)</th><th class="l">En el plan</th></tr></thead><tbody>
@@ -472,8 +478,8 @@ function vAjustes(){const usAll=cfg.users.filter(u=>u.act!==false).sort((a,b)=>S
  return `<div class="chead"><div><h1>Ajustes</h1><p class="sub">Solo superusuarios.</p></div></div>
  <section class="card glass"><h2>Enlace para la gerencia</h2><p class="sub">Con el permiso «Gerencia» (y sin «Compras») solo ve Aprobación, Cotización e Inicio.</p>
   <div class="row wrap"><input readonly value="${esc(linkGer())}" class="grow" onclick="this.select()"><button class="btn ghost" id="bCopiaLink" type="button">Copiar</button><a class="btn pri" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Entre aquí para aprobar los proveedores de Sigatoka: '+linkGer())}">Enviar por WhatsApp</a></div></section>
- <section class="card glass"><div class="row between"><h2>Usuarios y permisos</h2><button class="btn pri sm" id="bNuevoUsr" type="button">+ Nuevo usuario</button></div><p class="sub">Usuarios que pueden entrar a Sigatoka Cotizaciones.</p><div class="scroll"><table class="tbl stack"><thead><tr><th class="l">Usuario</th>${PERMS.map(p=>`<th>${esc(p[1].split(':')[0])}</th>`).join('')}<th></th></tr></thead><tbody>
- ${us.map(u=>`<tr><td class="l"><b>${esc(u.nombre)}</b> <small>${esc(u.usuario)}${u.super?' · superusuario':''}</small></td>${PERMS.map(([k])=>`<td><input type="checkbox" data-perm="${esc(u.id)}|${k}" ${u.super||permOf(u)[k]?'checked':''} ${u.super?'disabled':''}></td>`).join('')}<td><span class="row"><button class="btn xs ghost" data-pwu="${esc(u.id)}" type="button">Contraseña</button>${!u.super&&u.id!==me.id?`<button class="btn xs ghost bad" data-quitu="${esc(u.id)}" type="button">Quitar</button>`:''}</span></td></tr>`).join('')}</tbody></table></div>
+ <section class="card glass"><div class="row between"><h2>Usuarios y permisos</h2><button class="btn pri sm" id="bNuevoUsr" type="button">+ Nuevo usuario</button></div><p class="sub">Usuarios que pueden entrar a Sigatoka Cotizaciones.</p><div class="scroll"><table class="tbl stack"><thead><tr><th class="l">Usuario</th>${PERMS.map(p=>`<th>${esc(p[1].split(':')[0])}</th>`).join('')}<th class="l">Secciones</th><th></th></tr></thead><tbody>
+ ${us.map(u=>`<tr><td class="l"><b>${esc(u.nombre)}</b> <small>${esc(u.usuario)}${u.super?' · superusuario':''}</small></td>${PERMS.map(([k])=>`<td><input type="checkbox" data-perm="${esc(u.id)}|${k}" ${u.super||permOf(u)[k]?'checked':''} ${u.super?'disabled':''}></td>`).join('')}<td class="l">${esSuper(u)?'<small>Todas</small>':`<button class="btn xs ghost" data-secu="${esc(u.id)}" type="button">${Array.isArray(permOf(u).sec)?esc(permOf(u).sec.length+' de '+SECS.length):'Según su rol'} ✎</button>`}</td><td><span class="row"><button class="btn xs ghost" data-pwu="${esc(u.id)}" type="button">Contraseña</button>${!u.super&&u.id!==me.id?`<button class="btn xs ghost bad" data-quitu="${esc(u.id)}" type="button">Quitar</button>`:''}</span></td></tr>`).join('')}</tbody></table></div>
  ${otros.length?`<div class="row wrap"><select id="aOtroUsr"><option value="">+ Dar acceso a un usuario que ya existe…</option>${otros.map(u=>`<option value="${esc(u.id)}">${esc(u.nombre)} (${esc(u.usuario)})</option>`).join('')}</select></div>`:''}</section>
  <section class="card glass"><h2>Dropbox de los Excel</h2>${planOn()?`<p>Conectado${scfg.plan.cuenta?' a <b>'+esc(scfg.plan.cuenta)+'</b>':''} · ${esc(fdl((scfg.plan.desde||'').slice(0,10)))} ${scfg.plan.por?'· por '+esc(scfg.plan.por):''}</p>`:'<p class="sub">Sin conectar.</p>'}
   <div class="row wrap"><label class="grow">App key (Dropbox, acceso completo)<input id="aPlanKey" value="${esc((scfg.plan&&scfg.plan.key)||PLAN_KEY)}" autocapitalize="none"></label><button class="btn pri" id="bPlanCon" type="button">${planOn()?'Reconectar':'Conectar'}</button></div>
@@ -815,10 +821,13 @@ async function subirUsuario(u,pw,oldUsr){const P='/config/configuracion.json';
 async function formUsuario(u){const nuevo=!u;const pm=u?permOf(u):{aprobar:true};
  const html=`<h3>${nuevo?'Nuevo usuario':'Cambiar contraseña · '+esc(u.nombre)}</h3>${nuevo?`<label>Nombre completo<input id="uNom" autocomplete="off"></label><label>Usuario para entrar<input id="uUsr" autocapitalize="none" autocomplete="off"></label>`:''}
   <label>Contraseña (mínimo 6)<input id="uPw" type="password" autocomplete="new-password"></label><label>Repita la contraseña<input id="uPw2" type="password" autocomplete="new-password"></label>
-  ${nuevo?`<p class="sub">Permisos en Sigatoka Cotizaciones</p><div class="row wrap">${PERMS.map(([k,t])=>`<label class="chk"><input type="checkbox" data-np="${k}" ${pm[k]?'checked':''}> ${esc(t.split(':')[0])}</label>`).join('')}</div>`:''}`;
+  ${nuevo?`<p class="sub"><b>Permisos</b> en Sigatoka Cotizaciones (Superusuario = todo, como usted)</p><div class="row wrap">${PERMS.map(([k,t])=>`<label class="chk" title="${esc(t)}"><input type="checkbox" data-np="${k}" ${pm[k]?'checked':''}> ${esc(t.split(':')[0])}</label>`).join('')}</div>
+  <p class="sub"><b>Secciones que puede ver</b> (déjelas todas marcadas para que vea lo de su rol)</p><div class="row wrap">${SECS.map(([k,t])=>`<label class="chk"><input type="checkbox" data-ns="${k}" checked> ${esc(t)}</label>`).join('')}</div>`:''}`;
  if(!(await ask(html,nuevo?'Crear usuario':'Guardar contraseña')))return;
  const pw=$('#uPw').value,pw2=$('#uPw2').value;const nombre=nuevo?$('#uNom').value.trim():u.nombre,usuario=nuevo?$('#uUsr').value.trim():u.usuario;
  const perms=nuevo?Object.fromEntries([...document.querySelectorAll('[data-np]')].map(x=>[x.dataset.np,x.checked])):null;
+ if(nuevo){const ns=[...document.querySelectorAll('[data-ns]')].filter(x=>x.checked).map(x=>x.dataset.ns);if(!ns.length)return toast('Marque al menos una sección',true);if(ns.length<SECS.length)perms.sec=ns}
+ if(nuevo&&!PERMS.some(([k])=>perms[k]))return toast('Marque al menos un permiso',true);
  if(nuevo&&(!nombre||!usuario))return toast('Escriba nombre y usuario',true);if(pw.length<6)return toast('La contraseña debe tener al menos 6 caracteres',true);if(pw!==pw2)return toast('Las contraseñas no coinciden',true);
  if(nuevo&&findUser(usuario))return toast('Ese usuario ya existe: use «Contraseña» en su fila',true);if(!dbxOn()||!navigator.onLine)return toast('Se necesita internet para crear usuarios',true);
  busy=nuevo?'Creando usuario…':'Guardando contraseña…';render();
@@ -828,6 +837,11 @@ async function formUsuario(u){const nuevo=!u;const pm=u?permOf(u):{aprobar:true}
   if(me&&u&&u.id===me.id)me=cfg.users.find(x=>x.id===me.id)||me;
   busy='';render();toast(nuevo?`Usuario ${usuario} creado. Ya puede entrar desde cualquier equipo.`:'Contraseña cambiada')}
  catch(e){busy='';render();toast('No se pudo guardar: '+String(e.message).slice(0,140),true)}}
+
+async function formSecciones(id){const u=cfg.users.find(x=>x.id===id);if(!u)return;const pm=permOf(u);const s=Array.isArray(pm.sec)?pm.sec:SECS.map(x=>x[0]);
+ const html=`<h3>Secciones · ${esc(u.nombre)}</h3><p class="sub">Marque lo que esta persona puede ver. Lo que puede <b>hacer</b> en cada sección lo dan sus permisos (Compras, Gerencia, Solo consultar).</p><div class="row wrap">${SECS.map(([k,t])=>`<label class="chk"><input type="checkbox" data-ss="${k}" ${s.includes(k)?'checked':''}> ${esc(t)}</label>`).join('')}</div>`;
+ if(!(await ask(html,'Guardar')))return;const ns=[...document.querySelectorAll('[data-ss]')].filter(x=>x.checked).map(x=>x.dataset.ss);if(!ns.length)return toast('Marque al menos una sección',true);
+ scfg.permisos=scfg.permisos||{};const o=scfg.permisos[id]=Object.assign({},scfg.permisos[id]);if(ns.length===SECS.length)delete o.sec;else o.sec=ns;touchScfg();render();toast('Secciones guardadas para '+u.nombre)}
 
 /* ================= ya se fumigó: fila en negro con la fecha real ================= */
 async function marcarPlan(c,sel,lineas){const{out}=filasPlan(c);const path=PLAN_INT;
@@ -891,6 +905,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button,td.
   c.estado='por_aprobar';c.ganador=Object.assign({},c.ganador||{},c.sugerido||{});c.notaGerencia='';log(c,'Enviado a gerencia');learn(c);await saveC(c);syncSoon(100);toast('Enviado. La gerencia lo ve en «Aprobación».');location.hash='aprobar';return}
  if(t.id==='bAplicarReco'){const R=recomendar(c);c.ganador=c.ganador||{};for(const pid in R)c.ganador[pid]=R[pid].pv;await saveC(c);render();toast('Elegido lo recomendado. Revise y apruebe.');return}
  if(t.id==='bNuevoUsr'){formUsuario();return}
+ if(t.dataset&&t.dataset.secu){formSecciones(t.dataset.secu);return}
  if(t.dataset.pwu){formUsuario(cfg.users.find(u=>u.id===t.dataset.pwu));return}
  if(t.id==='bCopiaLink'){try{await navigator.clipboard.writeText(linkGer());toast('Enlace copiado')}catch(e){toast(linkGer())}return}
  if(t.dataset.gan){const[pid,pv]=t.dataset.gan.split('|');c.ganador=c.ganador||{};c.ganador[pid]=pv;await saveC(c);render();return}
@@ -969,7 +984,7 @@ $('#loginForm').onsubmit=async e=>{e.preventDefault();const err=m=>{$('#lErr').t
   enter(u)}finally{$('#lBtn').disabled=false;$('#lBtn').textContent='Entrar'}};
 function enter(u){me=u;localStorage.setItem('sgt_sess',u.id);localStorage.setItem('evl_lastUser',u.usuario);document.body.classList.remove('out');applyMe();if(!curId)pickDefault();render();syncSoon(600)}
 function applyMe(){const ini=String(me.nombre||me.usuario||'?').split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase();
- const rol=me.super?'Superusuario':can('aprobar')&&can('compras')?'Compras y gerencia':can('aprobar')?'Gerencia':can('compras')?'Compras':'Consulta';
+ const rol=esSuper(me)?'Superusuario':can('aprobar')&&can('compras')?'Compras y gerencia':can('aprobar')?'Gerencia':can('compras')?'Compras':'Consulta';
  $('#meName').textContent=$('#mName').textContent=me.nombre;$('#meRole').textContent=$('#mRole').textContent=rol;$('#ava').textContent=$('#ava2').textContent=ini}
 function logout(){$('#mMenu').classList.add('hide');me=null;localStorage.removeItem('sgt_sess');showLogin()}
 $('#bLogout').onclick=logout;$('#bLogout2').onclick=logout;

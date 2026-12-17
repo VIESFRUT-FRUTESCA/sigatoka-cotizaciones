@@ -88,10 +88,18 @@
         var extra = [];
         if (!CACHE.ppto) extra.push(bajar(cfg, '/sigatoka/plan/dashboard-base.json').then(function (p) { CACHE.ppto = p; }).catch(function () { CACHE.ppto = { series: [], rows: [] }; }));
         if (!CACHE.scfg) extra.push(bajar(cfg, '/sigatoka/config.json').then(function (s) { CACHE.scfg = s; }).catch(function () {}));
-        return Promise.all([trabajador(), trabajador(), trabajador(), trabajador(), trabajador(), trabajador()].concat(extra));
+        return Promise.all([trabajador(), trabajador(), trabajador(), trabajador(), trabajador(), trabajador()].concat(extra)).then(locales);
       });
     });
   }
+
+  /* lo que la app guardó en este equipo y aún no llega a Dropbox (p. ej. «Ya se fumigó» recién marcado) se ve al instante */
+  function locales() {
+    return idbGet('ciclos').then(function (l) {
+      (l || []).forEach(function (c) { var o = CACHE.ciclos[c.id]; if (!c.borrado && (!o || (+c.u || 0) > (+o.u || 0))) CACHE.ciclos[c.id] = c; });
+    }).catch(function () {});
+  }
+  try { new BroadcastChannel('sigatoka').onmessage = function () { var b = document.getElementById('btnR'); if (b) b.click(); }; } catch (e) {}
 
   /* ---------- mismas filas que arma Apps Script desde el Excel ----------
      [serie, hacienda, ciclo, semana, tipo, producto, servicio(1/0), hectáreas, USD] */
@@ -164,14 +172,14 @@
       });
     });
     window.__sinPrecio = sinPrecio;
-    var firma = Object.keys(CACHE.revs).sort().map(function (k) { return CACHE.revs[k]; }).join('|');
+    var firma = Object.keys(CACHE.ciclos).sort().map(function (k) { return k + ':' + (CACHE.ciclos[k].u || ''); }).join('|') + '#' + Object.keys(CACHE.revs).sort().map(function (k) { return CACHE.revs[k]; }).join('|');
     return { series: series, rows: rows, stamp: firma || String(rows.length), at: new Date().toISOString() };
   }
 
   /* ---------- funciones que el dashboard pide a Apps Script ---------- */
   var ULT = null;
   var LAYOUT = {"columnas_ocultas":[],"calculadas":[],"pestanas_ocultas":[],"metricas_dinamicas":["usd","ciclos"],"filtros_extra":["producto"],"filtros_ocultos":[]};
-  var VISTAS0 = [{"agrupar_por":"hacienda","series":["Real 2026","PPTO 2027"],"tipo":"barras","titulo":"Costo de Bioestimulante por Hacienda (Real 2026 vs PPTO 2027)","metrica":"usd","filtros":{"tipo":"Bioestimulante"},"id":"1796957470427"}];
+  var VISTAS0 = window.__SGT_VISTAS0 = [{"agrupar_por":"hacienda","series":["Real 2026","PPTO 2027"],"tipo":"barras","titulo":"Costo de Bioestimulante por Hacienda (Real 2026 vs PPTO 2027)","metrica":"usd","filtros":{"tipo":"Bioestimulante"},"id":"1796957470427"}];
   function vistas() { try { var v = JSON.parse(localStorage.getItem('sgt_dash_vistas') || 'null'); return v || VISTAS0; } catch (e) { return VISTAS0; } }
   var FN = {
     getData: function () { return cargarSistema().then(function () { ULT = construir(); aviso(); return JSON.stringify(ULT); }); },
@@ -182,7 +190,8 @@
     getLayout: function () { return Promise.resolve(LAYOUT); },
     getVistas: function () { return Promise.resolve(vistas()); },
     borrarVista: function (id) { var v = vistas().filter(function (x) { return String(x.id) !== String(id); }); localStorage.setItem('sgt_dash_vistas', JSON.stringify(v)); return Promise.resolve(v); },
-    askAI: function () { return Promise.reject(new Error('El asistente IA no está conectado en este dashboard.')); },
+    // asistente propio: entiende la pregunta y responde con los datos del sistema (gratis, sin enviar datos a terceros)
+    askAI: function (q, hist) { return (ULT ? Promise.resolve() : cargarSistema().then(function () { ULT = construir(); })).then(function () { return window.asistenteSGT(q, ULT, hist); }); },
     getInstaller: function () { return Promise.reject(new Error('No disponible.')); }
   };
   function runner(ok, fail) {
