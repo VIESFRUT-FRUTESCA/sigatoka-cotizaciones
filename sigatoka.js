@@ -453,6 +453,8 @@ function filasPlan(c){const out=[],warn=[];
  for(const h of c.haciendas||[]){const d=hacDef(h.nombre);if(!d){if(num(h.hasTotal))warn.push(`${h.nombre}: no está en Ajustes`);continue}
   for(const m of['avion','dron']){const area=num(m==='avion'?h.hasAvion:h.hasDron);if(!area)continue;const hoja=d[m];if(!hoja){warn.push(`${h.nombre}: ${area} ha en ${m} pero no hay pestaña de ${m} en Ajustes`);continue}
    out.push({hoja,hacienda:d.n,modo:m==='avion'?'Avión':'Drone',area,fecha:(c.fechas||{})[hoja]||h.fecha||c.fecha,ciclo:num(c.ciclo),productos:c.productos.filter(p=>p[m]&&num(p.dosis)).map(p=>({pid:p.id,cat:p.cat,nombre:p.plan||p.nombre,dosis:num(p.dosis)}))})}}
+ /* mismo orden de fincas que la hoja «semana» del PLAN SIGATOKA */
+ const ORD=(typeof SECTORES!=='undefined'?SECTORES.map(x=>x[1]):[]);const ix=h=>{const i=ORD.indexOf(h);return i<0?99:i};out.sort((a,b)=>ix(a.hoja)-ix(b.hoja));
  return{out,warn}}
 function vPlan(c){const{out,warn}=filasPlan(c);const ok=['aprobado','excel','fumigado'].includes(c.estado);const ex=c.excel;const fu=c.fumigado||{};const puedeF=['excel','fumigado'].includes(c.estado)&&can('compras');
  let h=`<section class="card glass excel">${escena('sm')}<div><h2>Plan Sigatoka interno</h2>
