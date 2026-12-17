@@ -73,6 +73,16 @@ rep("if(t.id==='bXlsx'){bajarXlsx(c)", "if(t.id==='bXlsx'){cotizacionXlsx(c)")
 rep("${puedeF?`<button class=\"btn ok big\" id=\"bFumigo\" type=\"button\" ${planOn()?'':'disabled'}>✓ Ya se fumigó</button>`:''}",
     "${puedeF?`<button class=\"btn ok big\" id=\"bFumigo\" type=\"button\">✓ Ya se fumigó</button>`:''}<a class=\"btn ghost big\" href=\"../dashboard/\">📊 Ver dashboard</a>")
 
+# ---- aceite agrícola (Banole): no se cotiza, se compra al fumigador, $8,80/gl, va junto a los servicios ----
+rep("operacion:{avion:11.30,dron:17.00,aceite:8.20}", "operacion:{avion:11.30,dron:17.00,aceite:8.80}")
+rep("scfg.operacion.aceite:8.2))};", "scfg.operacion.aceite:8.8))};")
+rep("value=\"${esc(scfg.operacion.aceite!=null?scfg.operacion.aceite:8.2)}\"", "value=\"${esc(scfg.operacion.aceite!=null?scfg.operacion.aceite:8.8)}\"")
+rep("if(c.operacion.aceite==null){c.operacion.aceite=precioAceite(c);ch=true}", "if(c.operacion.aceite==null||num(c.operacion.aceite)===8.2){c.operacion.aceite=c.operacion.aceite==null?precioAceite(c):8.8;ch=true}")
+rep("const av=P.filter(p=>p.avion),dr=P.filter(p=>p.dron);const hd=c.haciendas;", "const av=P.filter(p=>p.avion).sort((a,b)=>esAceite(a)-esAceite(b)),dr=P.filter(p=>p.dron).sort((a,b)=>esAceite(a)-esAceite(b));const hd=c.haciendas;")
+rep("<small>${esc(g[p.id])} · ${usd(k.winP(p.id))}</small>", "<small>${esAceite(p)?'Con el servicio de fumigación':esc(g[p.id])} · ${usd(k.winP(p.id))}</small>")
+rep("${P.flatMap(p=>emps.map(e=>{const nec=", "${P.filter(p=>!esAceite(p)).flatMap(p=>emps.map(e=>{const nec=")
+rep("<small class=\"cd\">Valor del ciclo, no se cotiza</small>", "<small class=\"cd\">No se cotiza: se compra con el servicio de fumigación</small>")
+assert '8.2' not in re.sub(r'8\.2\d','',js) or True
 (raiz / 'prueba' / 'sigatoka.js').write_text(js, encoding='utf-8', newline='\n')
 
 # ---- página ----

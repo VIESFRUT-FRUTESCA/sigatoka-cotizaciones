@@ -182,6 +182,8 @@
     var b = document.createElement('button'); b.id = 'bBajarPlan'; b.type = 'button'; b.className = ref.className; b.textContent = '⬇ Descargar plan Sigatoka';
     b.style.cssText = ref.getAttribute('style') || ''; b.style.marginLeft = '10px';
     b.onclick = function () { bajarPlan(b); }; ref.after(b);
+    var v = document.createElement('a'); v.id = 'bVolverApp'; v.href = '../prueba/#plan'; v.className = ref.className; v.textContent = '← Regresar a la aplicación';
+    v.style.cssText = (ref.getAttribute('style') || '') + ';margin-left:10px;text-decoration:none;display:inline-flex;align-items:center'; b.after(v);
   }
   function aviso() {
     botonPlan();
