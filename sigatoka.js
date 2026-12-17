@@ -377,25 +377,34 @@ async function abrirCorreo(c){const t=textoCorreo(c);const asunto=`Solicitud de 
  const PV=scfg.proveedores.filter(pv=>mailDe(pv).length);const sin=scfg.proveedores.filter(pv=>!mailDe(pv).length);
  const pr=ask(`<h3>Mensaje para proveedores</h3><p class="sub">Revíselo; puede corregir el texto aquí. <b>[PROVEEDOR]</b> se cambia por el nombre de cada proveedor: a cada uno le llega <b>su propio correo</b>.</p><label>Asunto<input id="tAsunto" value="${esc(asunto)}"></label><textarea id="tCorreo" rows="14" style="width:100%;font:inherit">${esc(t)}</textarea>
   ${PV.length?`<p class="sub">Marque a quién pedir la proforma${mailsCc([]).length?` (con copia a ${esc(mailsCc([]).join(', '))})`:''}:</p><div class="fumlist">${PV.map(pv=>`<label class="fum"><input type="checkbox" data-mpv="${esc(pv)}"> <span><b>${esc(pv)}</b> <small>${esc(mailDe(pv).join(', '))}</small></span><small class="mEst" data-mest="${esc(pv)}"></small></label>`).join('')}</div>
-  <div class="row wrap"><button class="btn pri" id="bMailHot" type="button">✉ Enviar por Hotmail / Outlook</button><button class="btn ghost" id="bMailApp" type="button">📱 Abrir en la app de correo</button></div><p class="sub" id="mPaso"></p>`:''}
+  ${selModoMail('mModo')}<div class="row wrap"><button class="btn pri" id="bMailHot" type="button">✉ Abrir correo</button></div><p class="sub" id="mPaso"></p>`:''}
   ${sin.length?`<p class="sub">${PV.length?'Sin correo':'Ningún proveedor tiene correo todavía'}: ${esc(sin.join(', '))}. Póngalo en Ajustes › Proveedores.</p>`:''}`,'Copiar mensaje','ghost');
  const hechos=new Set();
  const pend=()=>[...document.querySelectorAll('[data-mpv]')].filter(x=>x.checked).map(x=>x.dataset.mpv).filter(pv=>!hechos.has(pv));
  const paso=()=>{const p=pend(),n=[...document.querySelectorAll('[data-mpv]')].filter(x=>x.checked).length;const el=$('#mPaso');if(!el)return;
   el.innerHTML=!n?'':p.length?(hechos.size?`Enviados ${hechos.size} de ${n}. Presione otra vez para abrir el correo de <b>${esc(p[0])}</b>.`:`Se abrirá un correo para cada uno (${n}). Primero: <b>${esc(p[0])}</b>.`):`<b>✓ Listo:</b> se abrió el correo de los ${n} proveedores.`;
-  const lbl=p.length&&hechos.size?`✉ Siguiente: ${p[0]} (${hechos.size+1} de ${n})`:'✉ Enviar por Hotmail / Outlook';const h=$('#bMailHot');if(h)h.textContent=lbl;const m=$('#bMailApp');if(m)m.textContent=p.length&&hechos.size?`📱 Siguiente en la app: ${p[0]}`:'📱 Abrir en la app de correo'};
+  const lbl=p.length&&hechos.size?`✉ Siguiente: ${p[0]} (${hechos.size+1} de ${n})`:p.length>1?`✉ Abrir correo de ${p[0]} (1 de ${n})`:'✉ Abrir correo';const h=$('#bMailHot');if(h)h.textContent=lbl};
  document.querySelectorAll('[data-mpv]').forEach(x=>x.addEventListener('change',paso));
  const enviar=async modo=>{const p=pend();if(!p.length){if(hechos.size)return toast('Ya se abrieron todos los correos');return toast('Marque al menos un proveedor',true)}
-  const pv=p[0];const v=(($('#tCorreo')||{}).value||t).replace(/\[PROVEEDOR\]/g,pv);const asu=($('#tAsunto')||{}).value||asunto;const to=mailDe(pv);const q=k=>encodeURIComponent(k);
-  const cc=mailsCc(to);const url=modo==='hot'?`https://outlook.live.com/mail/0/deeplink/compose?to=${q(to.join(';'))}${cc.length?'&cc='+q(cc.join(';')):''}&subject=${q(asu)}&body=${q(v)}`:`mailto:${to.map(q).join(',')}?${cc.length?'cc='+q(cc.join(','))+'&':''}subject=${q(asu)}&body=${q(v)}`;
-  if(modo==='hot')window.open(url,'_blank');else{const a=document.createElement('a');a.href=url;a.click()}
+  const pv=p[0];const v=(($('#tCorreo')||{}).value||t).replace(/\[PROVEEDOR\]/g,pv);const asu=($('#tAsunto')||{}).value||asunto;const to=mailDe(pv);
+  if(!abrirMail(modo,to,mailsCc(to),asu,v))return;
   hechos.add(pv);const e=document.querySelector(`[data-mest="${CSS.escape(pv)}"]`);if(e)e.textContent='✓ correo abierto';
   c.pedido=c.pedido||new Date().toISOString().slice(0,16);log(c,'Pedido de proforma a '+pv);await saveC(c);paso();
   if(!pend().length){toast(`Listo: ${hechos.size} correo(s), uno por proveedor. Revise cada uno y presione Enviar.`)}};
- const h=$('#bMailHot'),m=$('#bMailApp');if(h)h.onclick=e=>{e.stopPropagation();enviar('hot')};if(m)m.onclick=e=>{e.stopPropagation();enviar('app')};
+ const h=$('#bMailHot');if(h)h.onclick=e=>{e.stopPropagation();enviar(($('#mModo')||{}).value||modoMail())};
  const ok=await pr;
  if(!ok)return;const v=($('#tCorreo')||{}).value||t;try{await navigator.clipboard.writeText(v);toast('Mensaje copiado: péguelo en el correo')}catch(e){toast('No se pudo copiar: seleccione el texto y cópielo',true)}}
 /* ---- correo a gerencia y contralor al enviar a aprobar ---- */
+/* Envío de correos: se abre el correo que ya tiene sesión en ESTE equipo, así sale desde la cuenta de quien lo usa
+   (no se guardan contraseñas de correo). Cada equipo recuerda su forma de envío. */
+const MODOS_MAIL=[['o365','Outlook de la empresa (Microsoft 365)'],['hot','Hotmail / Outlook.com'],['app','App de correo del equipo']];
+const modoMail=()=>localStorage.getItem('sgt_mail_modo')||'o365';
+const selModoMail=id=>`<label>Enviar desde<select id="${id}">${MODOS_MAIL.map(([k,t])=>`<option value="${k}" ${modoMail()===k?'selected':''}>${t}</option>`).join('')}</select></label>`;
+function abrirMail(modo,to,cc,asu,body){const q=k=>encodeURIComponent(k);localStorage.setItem('sgt_mail_modo',modo);
+ if(modo==='app'){const u=`mailto:${to.map(q).join(',')}?${cc.length?'cc='+q(cc.join(','))+'&':''}subject=${q(asu)}${body?'&body='+q(body):''}`;location.href=u;return true}
+ const base=modo==='hot'?'https://outlook.live.com/mail/0/deeplink/compose':'https://outlook.office.com/mail/deeplink/compose';
+ const w=window.open(`${base}?to=${q(to.join(';'))}${cc.length?'&cc='+q(cc.join(';')):''}&subject=${q(asu)}${body?'&body='+q(body):''}`,'_blank');
+ if(!w){toast('El navegador bloqueó la ventana: permita ventanas emergentes para este sitio y vuelva a presionar',true);return false}return true}
 const listaMails=v=>String(v||'').split(/[,;\s]+/).map(x=>x.trim().toLowerCase()).filter(x=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
 const mailsGer=()=>listaMails(scfg.mailGer);
 /* en copia (CC) de los correos a proveedores y a gerencia; se guarda en la configuración (Dropbox), no en el código */
@@ -467,23 +476,29 @@ async function entrarConPase(){entrandoPase=true;const m=String(location.hash).m
   localStorage.setItem('sgt_pase_exp',String(cr.exp));if(cr.ciclo)curId=cr.ciclo;enter(u);location.hash='aprobar';syncSoon(100);return true}
  catch(e){showLogin();$('#lErr').textContent=e.message;return 'err'}}
 
-async function correoGerencia(c){const to=mailsGer();const asunto=`Comparativo de precios · Ciclo ${c.ciclo} de Fumigación · aprobación`;
- const pr=ask(`<h3>Avisar a gerencia por correo</h3><p class="sub">Para: <b>${esc(to.join(', ')||'(sin correos: póngalos en Ajustes)')}</b>${mailsCc(to).length?' · Copia: <b>'+esc(mailsCc(to).join(', '))+'</b>':''}. El enlace entra directo a Aprobación${gerUser()?` como <b>${esc(gerUser().nombre)}</b>`:''}, sin usuario ni contraseña, y vence en ${PASE_DIAS} días.</p>
+async function correoGerencia(c){const to=mailsGer();const cc=mailsCc(to);const asunto=`Comparativo de precios · Ciclo ${c.ciclo} de Fumigación · aprobación`;const gu=gerUser();
+ const pr=ask(`<h3>Avisar a gerencia por correo</h3><p class="sub">Para: <b>${esc(to.join(', ')||'(sin correos: póngalos en Ajustes)')}</b>${cc.length?' · Copia: <b>'+esc(cc.join(', '))+'</b>':''}.</p>
+  ${gu?`<p class="sub">El enlace entra directo a Aprobación como <b>${esc(gu.nombre)}</b>, sin usuario ni contraseña, y vence en ${PASE_DIAS} días. <span id="gPase">Preparando el enlace…</span></p>`:`<div class="msg bad">Todavía no hay un usuario de Gerencia para el enlace sin contraseña: por ahora el enlace pedirá usuario y contraseña. Créelo en Ajustes › Usuarios (permiso «Gerencia») y elíjalo en Ajustes › Correo de gerencia.</div>`}
   <label>Asunto<input id="gAsunto" value="${esc(asunto)}"></label>
   <label>Observaciones (opcional: muestras, compromisos, acuerdos con el Ing., etc.)<textarea id="gObs" rows="4" style="width:100%;font:inherit" placeholder="Ej.: Icapar está dispuesto a realizar la toma de muestras de raíces antes de la fumigación y repetir el muestreo después de 45 días."></textarea></label>
   <details><summary>Ver cómo queda el correo</summary><div id="gPrev" style="background:#fff;color:#111;padding:10px;border-radius:8px;overflow:auto;max-height:50vh"></div></details>
-  <p class="sub">Al presionar un botón se <b>copia el correo con el cuadro</b> y se abre el correo nuevo: haga clic en el cuerpo y presione <b>Ctrl+V</b> (en el celular, mantenga presionado › Pegar).</p>
-  <div class="row wrap"><button class="btn pri" id="bGerHot" type="button">✉ Copiar y abrir Hotmail / Outlook</button><button class="btn ghost" id="bGerApp" type="button">📱 Copiar y abrir la app de correo</button></div>`,'Cerrar','ghost');
- let pase=null;const prev=()=>{$('#gPrev').innerHTML=htmlGerencia(c,$('#gObs').value.trim(),'(enlace)')};prev();$('#gObs').oninput=prev;
- const ir=async modo=>{if(!to.length)return toast('Ponga los correos de gerencia en Ajustes',true);
-  try{if(!pase)pase=await crearPase(c)}catch(e){return toast(e.message,true)}
-  const obs=$('#gObs').value.trim(),asu=$('#gAsunto').value,html=htmlGerencia(c,obs,pase.link),txt=textoGerencia(c,obs,pase.link),q=k=>encodeURIComponent(k);
-  let copiado=false;try{await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([txt],{type:'text/plain'})})]);copiado=true}catch(e){try{await navigator.clipboard.writeText(txt);copiado=true}catch(x){}}
-  const body=copiado?'':txt;const cc=mailsCc(to);const url=modo==='hot'?`https://outlook.live.com/mail/0/deeplink/compose?to=${q(to.join(';'))}${cc.length?'&cc='+q(cc.join(';')):''}&subject=${q(asu)}&body=${q(body)}`:`mailto:${to.map(q).join(',')}?${cc.length?'cc='+q(cc.join(','))+'&':''}subject=${q(asu)}${body?'&body='+q(body):''}`;
-  if(modo==='hot')window.open(url,'_blank');else{const a=document.createElement('a');a.href=url;a.click()}
-  log(c,'Correo de aprobación a '+to.join(', ')+' (enlace sin contraseña para '+pase.u.nombre+', vence '+fdl(new Date(pase.exp).toISOString().slice(0,10))+')');saveC(c);
-  toast(copiado?'Correo copiado con el cuadro: en el correo nuevo presione Ctrl+V y Enviar':'Se abrió el correo: revise y presione Enviar')};
- $('#bGerHot').onclick=e=>{e.stopPropagation();ir('hot')};$('#bGerApp').onclick=e=>{e.stopPropagation();ir('app')};await pr}
+  ${selModoMail('gModo')}
+  <p class="sub">Al presionar <b>Abrir correo</b> se copia el correo con el cuadro y se abre un correo nuevo ya dirigido: haga clic en el cuerpo y presione <b>Ctrl+V</b> (en el celular: mantener presionado › Pegar) y luego Enviar.</p>
+  <div class="row wrap"><button class="btn pri" id="bGerHot" type="button">✉ Abrir correo</button></div>`,'Cerrar','ghost');
+ let link=linkGer(),listo=!gu;
+ if(gu)crearPase(c).then(p=>{link=p.link;listo=true;prev();const e=$('#gPase');if(e)e.textContent='✓ Enlace listo.';log(c,'Enlace sin contraseña para '+p.u.nombre+' (vence '+fdl(new Date(p.exp).toISOString().slice(0,10))+')')}).catch(e=>{listo=true;const x=$('#gPase');if(x)x.textContent='No se pudo crear el enlace sin contraseña ('+e.message+'): se enviará el enlace normal.'});
+ /* la vista previa lleva el enlace real (se abre en otra pestaña para probarlo) */
+ const prev=()=>{const g=$('#gPrev');if(!g)return;g.innerHTML=htmlGerencia(c,$('#gObs').value.trim(),link);g.querySelectorAll('a').forEach(a=>{a.target='_blank';a.rel='noopener'})};prev();$('#gObs').oninput=prev;
+ $('#bGerHot').onclick=e=>{e.stopPropagation();if(!to.length)return toast('Ponga los correos de gerencia en Ajustes',true);if(!listo)return toast('Preparando el enlace… presione otra vez en un segundo');
+  const obs=$('#gObs').value.trim(),asu=$('#gAsunto').value,html=htmlGerencia(c,obs,link),txt=textoGerencia(c,obs,link);
+  let cp;try{cp=navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([txt],{type:'text/plain'})})])}catch(x){cp=Promise.reject(x)}
+  const modo=$('#gModo').value;
+  /* la app de correo no recibe tablas: ahí va el texto; en Outlook web se pega el cuadro con Ctrl+V */
+  if(!abrirMail(modo,to,cc,asu,modo==='app'?txt:''))return;
+  cp.then(()=>toast(modo==='app'?'Se abrió la app de correo con el texto. Si quiere el cuadro con colores, borre el texto y presione Ctrl+V.':'Correo copiado con el cuadro: en el correo nuevo haga clic en el cuerpo, Ctrl+V y Enviar'))
+   .catch(()=>navigator.clipboard.writeText(txt).then(()=>toast('Texto copiado: péguelo en el correo con Ctrl+V')).catch(()=>toast('No se pudo copiar: use «Ver cómo queda el correo», seleccione y copie',true)));
+  log(c,'Correo de aprobación a '+to.join(', '));saveC(c)};
+ await pr}
 function vCant(c,k){const P=c.productos,av=P.filter(p=>p.avion),dr=P.filter(p=>p.dron);
  return `<section class="card glass"><h2>Cantidades por hacienda</h2><div class="scroll"><table class="tbl num"><thead><tr><th class="l" rowspan="2">Hacienda</th>${av.length?`<th class="av" colspan="${av.length}">Aplicación con avión</th>`:''}${dr.length?`<th class="dr" colspan="${dr.length}">Aplicación con dron</th>`:''}</tr>
  <tr>${av.map(p=>`<th class="av"><small>${esc(p.ing)}</small>${esc(p.nombre)}<small>${esc(p.u)} · ${f2(num(p.dosis))}</small></th>`).join('')}${dr.map(p=>`<th class="dr"><small>${esc(p.ing)}</small>${esc(p.nombre)}<small>${esc(p.u)} · ${f2(num(p.dosis))}</small></th>`).join('')}</tr></thead><tbody>
