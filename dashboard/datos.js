@@ -1,7 +1,8 @@
 /* PRUEBA: el mismo dashboard del Programa de Sigatoka, pero con los datos del sistema Sigatoka Cotizaciones
  * (ciclos guardados en Dropbox por la app) en lugar del Excel PLAN SIGATOKA.
  * No escribe nada: ni en el Excel, ni en el dashboard original, ni en los ciclos.
- * El presupuesto (PPTO) sale de /sigatoka/presupuesto.json, copia tomada una sola vez del dashboard actual. */
+ * Usa los datos de la PRUEBA (/sigatoka-prueba): los ciclos que ya estaban en el PLAN SIGATOKA salen tal cual
+ * (/sigatoka-prueba/plan/dashboard-base.json, mismos registros que mostraba el dashboard); los ciclos nuevos salen del sistema. */
 (function () {
   'use strict';
   var GAS = 'https://script.google.com/macros/s/AKfycbwCSa-vVzAMNuz663T_N7N73PUQdQeyaPgheiiDUUDCxT3WEuRkwoLT8rwfeAuaZf-m/exec';
@@ -20,9 +21,10 @@
   }
 
   /* ---------- lectura: sesión de la app Sigatoka Cotizaciones en este equipo ---------- */
+  var DBN = 'sigatoka-prueba';
   function idb() {
     return new Promise(function (res, rej) {
-      var r = indexedDB.open('sigatoka-ciclos', 1);
+      var r = indexedDB.open(DBN, 1);
       r.onupgradeneeded = function () { var d = r.result; d.createObjectStore('kv'); d.createObjectStore('ciclos', { keyPath: 'id' }); };
       r.onsuccess = function () { res(r.result); }; r.onerror = function () { rej(r.error); };
     });
@@ -53,7 +55,7 @@
     }).then(function (r) { if (!r.ok) { var e = new Error('No se pudo bajar ' + path); e.status = r.status; throw e; } return r.json(); });
   }
   function listar(cfg) {
-    return rpc(cfg, 'files/list_folder', { path: '/sigatoka/ciclos' }).then(function seguir(res, acc) {
+    return rpc(cfg, 'files/list_folder', { path: '/sigatoka-prueba/ciclos' }).then(function seguir(res, acc) {
       acc = (acc || []).concat(res.entries);
       return res.has_more ? rpc(cfg, 'files/list_folder/continue', { cursor: res.cursor }).then(function (r) { return seguir(r, acc); }) : acc;
     }).then(function (es) { return es.filter(function (e) { return e['.tag'] === 'file' && /\.json$/.test(e.name); }); });
@@ -62,6 +64,9 @@
   var CACHE = { revs: {}, ciclos: {}, ppto: null, scfg: null };
   function cargarSistema() {
     return idbGet('kv', 'cfg').then(function (cfg) {
+      if (cfg && cfg.dbx) return cfg;
+      DBN = 'sigatoka-ciclos'; return idbGet('kv', 'cfg').then(function (c2) { DBN = 'sigatoka-prueba'; return c2; });
+    }).then(function (cfg) {
       if (!cfg || !cfg.dbx || !cfg.dbx.refresh) {
         // sin sesión: usa la copia guardada por la app en este equipo
         return idbGet('ciclos').then(function (l) {
@@ -80,8 +85,8 @@
           return bajar(cfg, e.path_lower).then(function (c) { c.id = e.name.replace(/\.json$/, ''); CACHE.ciclos[c.id] = c; CACHE.revs[e.name] = e.rev; }).then(trabajador);
         }
         var extra = [];
-        if (!CACHE.ppto) extra.push(bajar(cfg, '/sigatoka/presupuesto.json').then(function (p) { CACHE.ppto = p; }).catch(function () { CACHE.ppto = { series: [], rows: [] }; }));
-        if (!CACHE.scfg) extra.push(bajar(cfg, '/sigatoka/config.json').then(function (s) { CACHE.scfg = s; }).catch(function () {}));
+        if (!CACHE.ppto) extra.push(bajar(cfg, '/sigatoka-prueba/plan/dashboard-base.json').then(function (p) { CACHE.ppto = p; }).catch(function () { CACHE.ppto = { series: [], rows: [] }; }));
+        if (!CACHE.scfg) extra.push(bajar(cfg, '/sigatoka-prueba/config.json').then(function (s) { CACHE.scfg = s; }).catch(function () {}));
         return Promise.all([trabajador(), trabajador(), trabajador(), trabajador(), trabajador(), trabajador()].concat(extra));
       });
     });
@@ -94,11 +99,13 @@
     var rows = [];
     var idx = function (n) { var k = series.indexOf(n); if (k < 0) { series.push(n); k = series.length - 1; } return k; };
     var pp = (CACHE.ppto && CACHE.ppto.rows) || [];
+    var cub = (CACHE.ppto && CACHE.ppto.cubiertos) || {};
     var origS = (CACHE.ppto && CACHE.ppto.series) || [];
     pp.forEach(function (r) { var x = r.slice(); x[0] = idx(origS[r[0]]); rows.push(x); });
     var sinPrecio = [];
     Object.keys(CACHE.ciclos).sort().forEach(function (id) {
       var c = CACHE.ciclos[id]; if (!c || c.borrado || !REAL[c.estado]) return;
+      if ((cub[String(c.anio)] || []).indexOf(+c.ciclo) >= 0) return; // ya está en el plan, tal cual
       var s = idx('Real ' + c.anio), op = c.operacion || (CACHE.scfg && CACHE.scfg.operacion) || {};
       (c.haciendas || []).forEach(function (h) {
         if (!h.fecha) return;
@@ -153,10 +160,34 @@
   }
   window.google = { script: { run: runner(null, null), host: { close: function () {}, setHeight: function () {}, setWidth: function () {} } } };
 
+  window.__CFG = null;
+  function bajarPlan(btn) {
+    var t0 = btn.textContent; btn.disabled = true; btn.textContent = 'Descargando…';
+    idbGet('kv', 'cfg').then(function (cfg) {
+      if (cfg && cfg.dbx) return cfg; DBN = 'sigatoka-ciclos'; return idbGet('kv', 'cfg').then(function (c2) { DBN = 'sigatoka-prueba'; return c2; });
+    }).then(function (cfg) {
+      if (!cfg || !cfg.dbx) throw new Error('Abra primero la app Sigatoka en este equipo.');
+      return token(cfg).then(function (t) {
+        return fetch('https://content.dropboxapi.com/2/files/download', { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Dropbox-API-Arg': JSON.stringify({ path: '/sigatoka-prueba/plan/PLAN SIGATOKA.xlsx' }) } });
+      });
+    }).then(function (r) { if (!r.ok) throw new Error('No se pudo bajar el plan'); return r.blob(); })
+      .then(function (b) { var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'PLAN SIGATOKA VIESFRUT ' + new Date().toISOString().slice(0, 10) + '.xlsx'; document.body.appendChild(a); a.click(); a.remove(); })
+      .catch(function (e) { alert(e.message); })
+      .then(function () { btn.disabled = false; btn.textContent = t0; });
+  }
+  function botonPlan() {
+    if (document.getElementById('bBajarPlan')) return;
+    var ref = [].slice.call(document.querySelectorAll('button')).filter(function (b) { return /Descargar aplicaci/.test(b.textContent); })[0];
+    if (!ref) return;
+    var b = document.createElement('button'); b.id = 'bBajarPlan'; b.type = 'button'; b.className = ref.className; b.textContent = '⬇ Descargar plan Sigatoka';
+    b.style.cssText = ref.getAttribute('style') || ''; b.style.marginLeft = '10px';
+    b.onclick = function () { bajarPlan(b); }; ref.after(b);
+  }
   function aviso() {
+    botonPlan();
     var b = document.getElementById('pruebaAviso');
     if (!b) { b = document.createElement('div'); b.id = 'pruebaAviso'; document.body.appendChild(b); }
     var n = (window.__sinPrecio || []).length;
-    b.innerHTML = '<b>PRUEBA</b> · datos del sistema Sigatoka (no del Excel)' + (n ? ' · <span title="' + window.__sinPrecio.join(', ').replace(/"/g, '') + '">' + n + ' producto(s) sin precio</span>' : '');
+    b.innerHTML = '<b>PRUEBA</b> · plan interno del sistema (sin Excel de Dropbox)' + (n ? ' · <span title="' + window.__sinPrecio.join(', ').replace(/"/g, '') + '">' + n + ' producto(s) sin precio</span>' : '');
   }
 })();
