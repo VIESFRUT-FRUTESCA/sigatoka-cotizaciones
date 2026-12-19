@@ -44,7 +44,7 @@ const EVDB=mkDB('evaluaciones-campo',1,d=>{d.createObjectStore('kv');d.createObj
 const ESTADOS={borrador:'Borrador',por_aprobar:'Por aprobar',devuelto:'Devuelto',aprobado:'Aprobado',excel:'En el plan',fumigado:'Fumigado'};
 const PASOS=['Recomendación','Precios','Aprobación','Cotización','Plan','Fumigado'];
 const pasoDe=c=>!c?0:c.estado==='fumigado'?6:c.estado==='excel'?5:c.estado==='aprobado'?4:c.estado==='por_aprobar'?2:(c.productos||[]).some(p=>p.cat!=='aceite'&&Object.values((c.precios||{})[p.id]||{}).some(v=>v))?2:(c.productos||[]).length?1:0;
-const CATS={fungicida:'Fungicida',bioestimulante:'Bioestimulante',micro:'Microelemento',aceite:'Aceite agrícola',emulsificante:'Emulsificante',foliar:'Foliar'};
+const CATS={fungicida:'Fungicida',nematicida:'Nematicida',bioestimulante:'Bioestimulante',micro:'Microelemento',foliar:'Foliar',aceite:'Aceite agrícola',emulsificante:'Emulsificante'};
 const FUNG='/PRODUCCION E INVENTARIO/INVENTARIO/FUNGICIDAS';
 const SCFG0={
  proveedores:['ICAPAR','FERTISA','AGRIPAC','ECUAQUIMICA','DELMONT','FERPAC'],
@@ -178,11 +178,23 @@ function matchHac(n){const k=norm(n);if(!k)return null;
  for(const[a,b]of rules)if(k.includes(a))return scfg.haciendas.find(h=>h.n===b)||null;return scfg.haciendas.find(h=>k.includes(norm(h.n)))||null}
 function prodDef(nombre,ing){const k=norm(nombre);if(scfg.productos[k])return scfg.productos[k];
  if(ing){const hit=Object.entries(scfg.productos).find(([,p])=>p.ing&&norm(p.ing)===norm(ing));if(hit&&!nombre)return Object.assign({nombre:hit[0]},hit[1])}
- let cat='fungicida',u='LTS';const sg=true;
- if(/ACEITE|BANOLE|OIL|SPRAYTEX/.test(k)){cat='aceite';u='GLS'}else if(/CARRIER|COSMO|EMULS|AGUA/.test(k))cat='emulsificante';else if(/KELP|ALGA|BIOEST|EQUILIB|GALIL|AMINO/.test(k)){cat='bioestimulante'}else if(/FOLIAR|CYTO|ZINC|BORO|CALCIO|TRAZEX/.test(k)){cat='foliar'}
+ const cat=clasificar(nombre,ing),u=cat==='aceite'?'GLS':'LTS',sg=true;
  const pl=String(nombre||'').toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());return{ing:ing||'',cat,plan:pl,sgtk:sg,u}}
+/* tipo de producto por nombre comercial e ingrediente activo: primero lo aprendido en Ajustes, si no por palabras clave */
+function clasificar(nombre,ing){const n=norm(nombre),i=norm(ing),t=n+' '+i;
+ const kn=scfg.productos[n];if(kn&&kn.cat)return kn.cat;
+ if(/ACEITE|BANOLE|SPRAYTEX|PARAFIN|MINERALOIL|^OIL|OIL$/.test(t))return 'aceite';
+ if(/CARRIER|COSMO|EMULS|ADHER|SURFAC|SILWET|INEX|PENETR|DISPERS|HUMECT|COADYUV/.test(t))return 'emulsificante';
+ if(/NEMA|OXAMYL|OXAMILO|VYDATE|FENAMIPHOS|FENAMIFOS|NEMACUR|TERBUFOS|COUNTER|ETHOPROP|ETOPROF|MOCAP|CADUSAFOS|RUGBY|FLUENSULFON|NIMITZ|FLUAZAINDOLIZ|SALIBRO|CARBOFURAN|FURADAN|PAECILOMYCES|PURPUREOCILLIUM|VERANGO|VELUM/.test(t))return 'nematicida';
+ if(/CONAZOL|STROBIN|MORPH|MORF|MANCOZEB|MANCOCEB|CHLOROTHALONIL|CLOROTALONIL|CLOROTHALONIL|PYRIMETHANIL|PIRIMETANIL|FENPROPIDIN|FENPICOXAMID|DIETHOFENCARB|SPIROXAMIN|ESPIROXAMIN|BOSCALID|FLUXAPYROXAD|ISOPYRAZAM|BIXAFEN|FLUOPYRAM|CARBENDAZIM|THIABENDAZOL|TIABENDAZOL|BENOMIL|BENOMYL|METIRAM|PROPINEB|CYPRODINIL|IMAZALIL|AZUFRE|SULFUR|SULPHUR|FUNGIC|TRIDEMORPH|MANZIN|DACONIL|BRAVO|SIGATOK|AMISTAR|SILVACUR|TILT|BUMPER|SICO\b|IMPULSE|OPUS|CUMORA|CALIXIN|VOLLEY|BANKIT|SIGANEX|FLINT|ORIUS|FOLICUR|SYSTHANE|DITHANE|MANZATE|SPORTAK|ELATUS|RADIANT|TIMOREX/.test(t))return 'fungicida';
+ if(/KELP|ALGA|BIOEST|EQUILIB|AMINO|HUMIC|HUMIN|FULV|EXTRACTO|GOBERNADORA|CYTOKIN|CITOQUIN|CITOCIN|AUXIN|GIBERE|GLICINA|PHYLGREEN|PRONTIUS|TRICHODERMA|BACILLUS|SUBTILIS/.test(t))return 'bioestimulante';
+ if(/ZINC|^ZN|ZN$|BORO|BORAMIN|CALCIO|^CA$|MAGNESIO|MANGANES|COBRE|HIERRO|MOLIBD|SILIC|MINORS|MICRO|QUELAT|TRAZEX|TRADECORP|TRAC$|ZINTRAC|BORTRAC|MANTRAC/.test(t))return 'micro';
+ if(/FOLIAR|POTASIO|NITROG|FOSFOR|NPK|CYTO|CROPPLUS|FERTI|NUTRI/.test(t))return 'foliar';
+ return i?'fungicida':'foliar'}
+/* qué productos lleva cada finca: p.no guarda «HACIENDA|avion» o «HACIENDA|dron» donde ese producto no va */
+const aplica=(p,h,m)=>!!p[m]&&!(p.no||[]).includes(h.nombre+'|'+m);
 function calc(c){const P=c.productos||[],H=c.haciendas||[];
- const q=(h,p,m)=>m==='avion'?(p.avion?num(h.hasAvion)*num(p.dosis):0):(p.dron?num(h.hasDron)*num(p.dosis):0);
+ const q=(h,p,m)=>!aplica(p,h,m)?0:m==='avion'?num(h.hasAvion)*num(p.dosis):num(h.hasDron)*num(p.dosis);
  const tot={};for(const p of P){const t={avion:0,dron:0,emp:{}};for(const h of H){const a=q(h,p,'avion'),d=q(h,p,'dron');t.avion+=a;t.dron+=d;const e=(hacDef(h.nombre)||{}).emp||'VIESFRUT';t.emp[e]=(t.emp[e]||0)+a+d}t.all=t.avion+t.dron;tot[p.id]=t}
  const has={tot:0,av:0,dr:0};for(const h of H){has.tot+=num(h.hasTotal);has.av+=num(h.hasAvion);has.dr+=num(h.hasDron)}
  const price=(pid,pv)=>num(((c.precios||{})[pid]||{})[pv]);
@@ -341,9 +353,16 @@ function vRec(c){const k=calc(c);const ed=editable(c);const dis=ed?'':'disabled'
   <td class="l"><input type="date" data-f="fecha" value="${esc(x.fecha)}" ${dis}></td><td>${esc(isoWeek(x.fecha))}</td><td><input data-f="frec" inputmode="numeric" value="${esc(x.frec)}" ${dis}></td><td>${ed?`<button class="x" data-delh="${esc(x.id)}" type="button" aria-label="Quitar">×</button>`:''}</td></tr>`).join('')}
  <tr class="tot"><td class="l">TOTAL</td><td></td><td>${f1(k.has.tot)}</td><td>${f1(k.has.dr)}</td><td>${f1(k.has.av)}</td><td colspan="4"></td></tr></tbody></table></div>
  ${ed?'<button class="btn ghost sm" id="bAddH" type="button">+ Hacienda</button>':''}</section>
+ ${vPorFinca(c,ed)}
  ${P.length?vCant(c,k)+vSaldos(c,k):''}
  <div class="row end">${P.length?'<button class="btn ghost" id="bCorreo" type="button">✉ Mensaje para proveedores</button>':''}${ed&&P.length?'<a class="btn pri" href="#precios">Siguiente: precios →</a>':''}</div>`;
  return h}
+/* matriz finca × producto: quite el visto donde ese producto no se aplica en esa finca */
+function vPorFinca(c,ed){const P=c.productos||[];const H=(c.haciendas||[]).filter(h=>num(h.hasAvion)||num(h.hasDron));if(!P.length||!H.length)return '';
+ const M=[['avion','Avión'],['dron','Dron']].map(([m,t])=>({m,t,P:P.filter(p=>p[m]),H:H.filter(h=>num(m==='avion'?h.hasAvion:h.hasDron))})).filter(x=>x.P.length&&x.H.length);
+ const dis=ed?'':'disabled';const dif=P.some(p=>(p.no||[]).length);
+ return `<section class="card glass"><h2>Productos por finca</h2><p class="sub">Todas las fincas llevan todos los productos, salvo donde quite el visto${dif?' (hay fincas con productos distintos en este ciclo)':''}. Las cantidades, el plan y el pedido salen de aquí.</p>${M.map(x=>`<h3 class="sub"><b>Aplicación con ${x.t}</b></h3><div class="scroll"><table class="tbl pfin"><thead><tr><th class="l">Hacienda</th><th>Has</th>${x.P.map(p=>`<th>${esc(p.nombre||'—')}<small>${esc(CATS[p.cat]||'')}</small></th>`).join('')}</tr></thead><tbody>
+ ${x.H.map(h=>`<tr><td class="l"><b>${esc(h.nombre)}</b></td><td>${f2(num(x.m==='avion'?h.hasAvion:h.hasDron))}</td>${x.P.map(p=>`<td><input type="checkbox" data-ap="${esc(p.id)}|${esc(h.nombre)}|${x.m}" ${aplica(p,h,x.m)?'checked':''} ${dis}></td>`).join('')}</tr>`).join('')}</tbody></table></div>`).join('')}</section>`}
 /* mensaje para pedir proformas: cantidades totales del ciclo (sin el aceite, que lo pone la A/A) */
 const EMPS=()=>[...new Set(scfg.haciendas.map(x=>x.emp||'VIESFRUT'))];
 const saldoDe=(c,pid,e)=>num(((c.saldos||{})[pid]||{})[e]);
@@ -598,7 +617,7 @@ function vCot(c){const k=calc(c);const P=c.productos||[];const g=c.ganador||{};
 function filasPlan(c){const out=[],warn=[];
  for(const h of c.haciendas||[]){const d=hacDef(h.nombre);if(!d){if(num(h.hasTotal))warn.push(`${h.nombre}: no está en Ajustes`);continue}
   for(const m of['avion','dron']){const area=num(m==='avion'?h.hasAvion:h.hasDron);if(!area)continue;const hoja=d[m];if(!hoja){warn.push(`${h.nombre}: ${area} ha en ${m} pero no hay pestaña de ${m} en Ajustes`);continue}
-   out.push({hoja,hacienda:d.n,modo:m==='avion'?'Avión':'Drone',area,fecha:(c.fechas||{})[hoja]||h.fecha||c.fecha,ciclo:num(c.ciclo),productos:c.productos.filter(p=>p[m]&&num(p.dosis)).map(p=>({pid:p.id,cat:p.cat,nombre:p.plan||p.nombre,dosis:num(p.dosis)}))})}}
+   out.push({hoja,hacienda:d.n,modo:m==='avion'?'Avión':'Drone',area,fecha:(c.fechas||{})[hoja]||h.fecha||c.fecha,ciclo:num(c.ciclo),productos:c.productos.filter(p=>aplica(p,h,m)&&num(p.dosis)).map(p=>({pid:p.id,cat:p.cat,nombre:p.plan||p.nombre,dosis:num(p.dosis)}))})}}
  /* mismo orden de fincas que la hoja «semana» del PLAN SIGATOKA */
  const ORD=(typeof SECTORES!=='undefined'?SECTORES.map(x=>x[1]):[]);const ix=h=>{const i=ORD.indexOf(h);return i<0?99:i};out.sort((a,b)=>ix(a.hoja)-ix(b.hoja));
  return{out,warn}}
@@ -660,39 +679,110 @@ function learn(c){let ch=false;for(const p of c.productos||[]){const k=norm(p.no
 /* ================= lectura de la recomendación (sin servicios externos de IA) =================
    PDF con texto: se arma la tabla con las posiciones del texto. Excel: se lee la tabla tal cual.
    Foto o PDF escaneado: reconocimiento de texto (Tesseract) y se buscan las filas de cada hacienda. */
-function parseGrid(G){// G: filas de celdas (texto)
+function parseGrid(G0){// G: filas de celdas (texto); en G0 los renglones de una celda van separados con \n
+ const G=G0.map(r=>(r||[]).map(x=>typeof x==='string'?x.replace(/\s*\n\s*/g,' '):x));
  const N=s=>norm(s);let hr=-1;for(let r=0;r<G.length;r++)if((G[r]||[]).some(x=>/^HACIENDAS?$/.test(N(x)))){hr=r;break}
  if(hr<0)return null;const H=G[hr].map(N);
  const ci=re=>H.findIndex(x=>re.test(x));
  const cH=ci(/^HACIENDAS?$/),cC=ci(/^CICLO$/),cT=ci(/^HASTOTAL$|^TOTALHAS$|^AREA$/),cD=ci(/DRON/),cA=ci(/AVION/),cF=ci(/^FECHA/),cQ=ci(/^FREC/);
- const startP=Math.max(cQ,cF,cA,cD,cT,cC)+1;
+ let startP=Math.max(cQ,cF,cA,cD,cT,cC,cH)+1;
+ /* foto con encabezados mal leídos: los productos empiezan en la primera columna con una dosis en la fila de HACIENDAS */
+ {const iD=G[hr].findIndex((x,i)=>i>cH&&/^\d+(?:[.,]\d+)?$/.test(String(x).trim())&&num(x)<50&&i>Math.max(cC,cT,cD,cA,cQ,cH));const iF=G[hr].findIndex((x,i)=>i>cH&&/^\d/.test(String(x).trim()));if(iD>0&&(startP<=cH+1||iD<startP))startP=iD;else if(startP<=cH+1&&iF>0)startP=iF}
  let drCol=Infinity;for(let r=Math.max(0,hr-6);r<hr;r++)(G[r]||[]).forEach((x,i)=>{if(i>=startP&&/DRON|DRONE/.test(N(x))&&i<drCol)drCol=i});
- const prods=[];for(let i=startP;i<H.length;i++){const d=num(G[hr][i]);if(!d)continue;
-  let nombre='',ing='',u='';for(let r=hr-1;r>=Math.max(0,hr-5);r--){const t=String((G[r]||[])[i]||'').trim();const n=N(t);if(!t||n==='Y')continue;
-   if(!u&&/^(LTS?|LITROS?|GLS?|GALONES?|KG|CC)$/.test(n)){u=/^G/.test(n)?'GLS':n==='KG'?'KG':n==='CC'?'CC':'LTS';continue}
-   if(/APLICACION|RECOMENDACION|VIESFRUT/.test(n))break;if(!nombre){nombre=t.toUpperCase();continue}if(!ing){ing=t.toUpperCase();break}}
-  prods.push({nombre,ing,u:u||'LTS',dosis:d,dron:i>=drCol})}
- const P=[];for(const p of prods){const k=norm(p.nombre)||norm(p.ing);const o=P.find(x=>(norm(x.nombre)||norm(x.ing))===k);if(o){if(p.dron)o.dron=true;else o.avion=true;if(!o.ing&&p.ing)o.ing=p.ing}else P.push({nombre:p.nombre,ing:p.ing,u:p.u,dosis:p.dosis,avion:!p.dron,dron:p.dron})}
+ const esNum=t=>/^\d+(?:[.,]\d+)?$/.test(String(t).trim());const esU=n=>/^(LTS?|LITROS?|GLS?|GALONES?|KG|CC|L)$/.test(n);
+ const ingRe=/CONAZOL|STROBIN|MORPH|MANCOZEB|THALONIL|TALONIL|PYRIMETHANIL|FENPROPIDIN|FENPICOXAMID|AZUFRE|SULFUR|EXTRACTO|AMINO|OXAMYL|ABAMECTIN/;
+ const prods=[];for(let i=startP;i<H.length;i++){
+  /* de la fila de HACIENDAS hacia arriba: la unidad (LTS, KG), la dosis (el primer número) y luego el nombre y el ingrediente */
+  let d=0,u='';const L=[];
+  for(let r=hr;r>=Math.max(0,hr-6);r--){const ls=String((G0[r]||[])[i]??'').split('\n').map(x=>x.trim()).filter(Boolean).reverse();let fin=false;
+   for(const t of ls){const n=N(t);if(n==='Y')continue;if(esU(n)){u=u||n;continue}if(esNum(t)){if(!d&&num(t)>0&&num(t)<50)d=num(t);continue}
+    if(/APLICACION|RECOMENDACION|VIESFRUT|FRUTESCA|^HACIENDAS?$/.test(n)){if(r<hr){fin=true;break}continue}if(d||r<hr)L.unshift(t.toUpperCase())}if(fin)break}
+  if(!d)continue;
+  let nombre='',ing='';const kn=x=>!!scfg.productos[N(x)];
+  if(L.length<=1)nombre=L[0]||'';
+  else if(kn(L.join(' ')))nombre=L.join(' ');
+  else if(kn(L[L.length-1])){nombre=L[L.length-1];ing=L.slice(0,-1).join(' ')}
+  else if(kn(L[0])){nombre=L[0];ing=L.slice(1).join(' ')}
+  else if(ingRe.test(N(L[0]))){ing=L[0];nombre=L.slice(1).join(' ')}
+  else if(ingRe.test(N(L[L.length-1]))){ing=L[L.length-1];nombre=L.slice(0,-1).join(' ')}
+  else nombre=L.join(' ');
+  u=/^G/.test(u)?'GLS':u==='KG'?'KG':u==='CC'?'CC':'LTS';
+  prods.push({i,nombre,ing,u,dosis:d})}
+ /* el grupo del dron empieza donde se repite un producto (o donde dice DRON) */
+ const vistos=new Set();for(const x of prods){const k=N(x.nombre)||N(x.ing);if(vistos.has(k)){drCol=Math.min(drCol,x.i);break}vistos.add(k)}
+ prods.forEach(x=>x.dron=x.i>=drCol);
  const hs=[];for(let r=hr+1;r<G.length;r++){const row=G[r]||[];const nm=String(row[cH]||'').trim();if(!nm)continue;if(/^TOTAL/.test(N(nm)))break;
-  const fecha=toISO(row[cF]);hs.push({nombre:nm,ciclo:num(row[cC])||'',hasTotal:num(row[cT]),hasDron:num(row[cD]),hasAvion:num(row[cA]),fecha,frec:num(row[cQ])||''})}
+  let fecha=cF>=0?toISO(row[cF]):'',hd=cD>=0?num(row[cD]):0,ht=cT>=0?num(row[cT]):0,ha=cA>=0&&String(row[cA]).trim()!==''?num(row[cA]):Math.max(0,ht-hd),ci=cC>=0?num(row[cC]):0,fq=cQ>=0?num(row[cQ]):0;
+  if(!ht||!ci||Math.abs(ht-hd-ha)>0.05){/* en orden: ciclo, has total, has dron, has avión, fecha, frecuencia */
+   const txt=row.slice(cH+1,startP).join(' ');const dm=txt.match(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/);if(dm&&!fecha)fecha=toISO(dm[0]);
+   const nums=(dm?txt.slice(0,dm.index)+' '+txt.slice(dm.index+dm[0].length):txt).match(/\d+(?:[.,]\d+)?/g)||[];const a=nums.map(num);
+   if(a.length>=4){ci=a[0];ht=a[1];hd=a[2];ha=a[3];fq=a[4]||fq}else if(a.length===3){ci=a[0];ht=a[1];ha=a[2];hd=Math.max(0,ht-ha)}}
+  if(ht&&ha&&Math.abs(ht-hd-ha)>0.05)hd=+(ht-ha).toFixed(2);if(!ht)ht=hd+ha;
+  hs.push({nombre:nm,ciclo:ci||'',hasTotal:ht,hasDron:hd,hasAvion:ha,fecha,frec:fq||''});
+  const algo=prods.some(x=>num(row[x.i]));if(algo)for(const x of prods){const area=x.dron?hd:ha;if(area>0&&!num(row[x.i]))(x.no=x.no||[]).push(nm+'|'+(x.dron?'dron':'avion'))}}
+ for(const x of prods){const rs=[];for(let r=hr+1;r<G.length;r++){const row=G[r]||[];const nm=String(row[cH]||'').trim();if(!nm)continue;if(/^TOTAL/.test(N(nm)))break;const h=hs.find(h=>h.nombre===nm);if(!h)continue;const area=x.dron?h.hasDron:h.hasAvion;const q=num(row[x.i]);if(area>0&&q>0)rs.push(q/area)}
+  const m=median(rs);if(m>0&&Math.abs(m-x.dosis)/m>0.15)x.dosis=+m.toFixed(3)}
+ const cerca=t=>{const n=N(t);if(!n||scfg.productos[n])return t;let best=null,bd=1e9;for(const k of Object.keys(scfg.productos)){const d=lev(n,k);if(d<bd){bd=d;best=k}}return best&&bd<=Math.max(1,Math.round(best.length*0.34))?nombreDe(best):t};
+ prods.forEach(x=>{x.nombre=cerca(x.nombre)});
+ /* el grupo del dron suele repetir los productos del avión en el mismo orden */
+ {const av=prods.filter(x=>!x.dron),dr=prods.filter(x=>x.dron);if(av.length===dr.length)dr.forEach((x,j)=>{if(!scfg.productos[N(x.nombre)]&&scfg.productos[N(av[j].nombre)]){x.nombre=av[j].nombre;x.ing=x.ing||av[j].ing}})}
+ const P=[];for(const p of prods){const k=norm(p.nombre)||norm(p.ing);const o=P.find(x=>(norm(x.nombre)||norm(x.ing))===k);
+  if(o){if(p.dron)o.dron=true;else o.avion=true;if(!o.ing&&p.ing)o.ing=p.ing;if(p.no)o.no=(o.no||[]).concat(p.no)}else P.push({nombre:p.nombre,ing:p.ing,u:p.u,dosis:p.dosis,avion:!p.dron,dron:p.dron,no:p.no})}
+ /* si un producto está solo en el dron (o solo en el avión) las fincas del otro modo no lo llevan: eso ya lo dice avion/dron */
  let ciclo=0;const cnt={};hs.forEach(h=>{if(h.ciclo)cnt[h.ciclo]=(cnt[h.ciclo]||0)+1});ciclo=+Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0]||0;
  return{ciclo,haciendas:hs,productos:P}}
 function toISO(v){if(v==null||v==='')return '';if(typeof v==='number'&&v>20000){const d=new Date(Math.round((v-25569)*864e5));return d.getUTCFullYear()+'-'+pad(d.getUTCMonth()+1)+'-'+pad(d.getUTCDate())}
  const s=String(v).trim();let m=s.match(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/);if(m){let y=+m[3];if(y<100)y+=2000;return y+'-'+pad(+m[2])+'-'+pad(+m[1])}m=s.match(/(\d{4})-(\d{2})-(\d{2})/);return m?m[0]:''}
-async function gridXlsx(file){await loadJs(LIB.xlsx);const wb=XLSX.read(await file.arrayBuffer(),{cellDates:false});for(const n of wb.SheetNames){const G=XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:''});const r=parseGrid(G);if(r&&r.haciendas.length)return r}return null}
+async function gridXlsx(file){await loadJs(LIB.xlsx);const wb=XLSX.read(await file.arrayBuffer(),{cellDates:false});const dos=dosHojas(wb);if(dos)return dos;for(const n of wb.SheetNames){const G=XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:''});const r=parseGrid(G);if(r&&r.haciendas.length)return r}return null}
+/* Excel con una hoja «Productos» (nombre, ingrediente, dosis, unidad, avión, dron, tipo) y otra «Haciendas» */
+function dosHojas(wb){const hp=wb.SheetNames.find(n=>/PRODUCT/.test(norm(n))),hh=wb.SheetNames.find(n=>/HACIENDA|FINCA/.test(norm(n)));if(!hp||!hh)return null;
+ const T=n=>XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:''});const tp=T(hp),th=T(hh);const ix=(row,re)=>row.map(x=>norm(x)).findIndex(x=>re.test(x));
+ const si=v=>/^(SI|S|X|1|TRUE|VERDADERO)$/.test(norm(v));const P0=tp[0]||[],H0=th[0]||[];
+ const cN=ix(P0,/NOMBRE|PRODUCTO/),cI=ix(P0,/INGRED/),cDs=ix(P0,/DOSIS/),cU=ix(P0,/UNIDAD/),cAv=ix(P0,/AVION/),cDr=ix(P0,/DRON/),cTi=ix(P0,/TIPO/);
+ const tipo=v=>{const n=norm(v);return /NEMA/.test(n)?'nematicida':/FUNG/.test(n)?'fungicida':/BIOEST/.test(n)?'bioestimulante':/MICRO/.test(n)?'micro':/ACEITE|OIL/.test(n)?'aceite':/EMULS|COADY|ADHER/.test(n)?'emulsificante':/FOLIAR|NUTRI/.test(n)?'foliar':''};
+ const P=tp.slice(1).filter(r=>String(r[cN]||'').trim()).map(r=>({nombre:String(r[cN]).trim().toUpperCase(),ing:cI>=0?String(r[cI]||'').trim().toUpperCase():'',dosis:num(r[cDs]),u:cU>=0?String(r[cU]||'LTS').toUpperCase():'LTS',avion:cAv<0||si(r[cAv]),dron:cDr>=0&&si(r[cDr]),cat:cTi>=0?tipo(r[cTi]):''}));
+ const hN=ix(H0,/HACIENDA|FINCA/),hC=ix(H0,/CICLO/),hT=ix(H0,/TOTAL/),hD=ix(H0,/DRON/),hA=ix(H0,/AVION/),hF=ix(H0,/FECHA/),hQ=ix(H0,/FREC/);
+ const hs=th.slice(1).filter(r=>String(r[hN]||'').trim()&&!/^TOTAL/.test(norm(r[hN]))).map(r=>{const d=num(r[hD]),a=num(r[hA]);return{nombre:String(r[hN]).trim(),ciclo:num(r[hC])||'',hasDron:d,hasAvion:a,hasTotal:num(r[hT])||d+a,fecha:toISO(r[hF]),frec:num(r[hQ])||''}});
+ /* columnas extra en Haciendas con el nombre de un producto: vacío o NO = ese producto no va en esa finca */
+ H0.forEach((t,ci)=>{const pr=P.find(x=>norm(x.nombre)===norm(t));if(!pr)return;th.slice(1).forEach(r=>{const nm=String(r[hN]||'').trim();if(!nm||/^TOTAL/.test(norm(nm)))return;const v=r[ci];if(v===''||/^(NO|N|0)$/.test(norm(v))){for(const m of['avion','dron'])(pr.no=pr.no||[]).push(nm+'|'+m)}})});
+ const cnt={};hs.forEach(h=>{if(h.ciclo)cnt[h.ciclo]=(cnt[h.ciclo]||0)+1});return{ciclo:+Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0]||0,haciendas:hs,productos:P}}
 async function pdfDoc(file){await loadJs(LIB.pdf);pdfjsLib.GlobalWorkerOptions.workerSrc=LIB.pdfw;return pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise}
-async function gridPdf(pdf){const pg=await pdf.getPage(1);const tc=await pg.getTextContent();const it=tc.items.filter(i=>i.str&&i.str.trim()).map(i=>({s:i.str.trim(),x:i.transform[4],y:i.transform[5],w:i.width}));if(it.length<20)return null;
- // filas por altura
- it.sort((a,b)=>b.y-a.y||a.x-b.x);const rows=[];for(const i of it){const r=rows.find(r=>Math.abs(r.y-i.y)<3);if(r)r.it.push(i);else rows.push({y:i.y,it:[i]})}
- rows.forEach(r=>{r.it.sort((a,b)=>a.x-b.x);const m=[];for(const i of r.it){const l=m[m.length-1];if(l&&i.x-(l.x+l.w)<2.2&&!/^[\d.,]+$/.test(i.s)){l.s+=' '+i.s;l.w=i.x+i.w-l.x}else m.push(Object.assign({},i))}r.it=m});
+/* arma filas y columnas con la posición del texto (sirve para el PDF y para la foto) */
+function gridItems(it,tolY,gapX){if(it.length<20)return null;
+ /* filas de la tabla: los textos que están a menos de 1,25 líneas se juntan (así una celda con dos renglones, p. ej. «HAS / TOTAL» o «CYTO / POTASIO+», queda en una sola fila) */
+ const lh=median(it.map(i=>i.h||0))||tolY*2;const salto=lh*1.25;
+ it.sort((a,b)=>b.y-a.y||a.x-b.x);const rows=[];let cur=null,ly=null;for(const i of it){if(!cur||ly-i.y>salto){cur={y:i.y,it:[]};rows.push(cur)}cur.it.push(i);ly=i.y}
+ rows.forEach(r=>{const L=[];for(const i of r.it){const l=L.find(l=>Math.abs(l.y-i.y)<tolY);if(l)l.it.push(i);else L.push({y:i.y,it:[i]})}
+  const out=[];L.sort((a,b)=>b.y-a.y).forEach((l,li)=>{l.it.sort((a,b)=>a.x-b.x);const m=[];for(const i of l.it){const z=m[m.length-1];if(z&&i.x-(z.x+z.w)<gapX&&!/^[\d.,]+$/.test(i.s)&&!/^[\d.,]+$/.test(z.s)&&!/^(LTS?|GLS?|KG)$/i.test(i.s)){z.s+=' '+i.s;z.w=i.x+i.w-z.x}else m.push(Object.assign({},i,{li}))}out.push(...m)});
+  r.it=out;r.y=Math.max(...out.map(i=>i.y))});
  const hr=rows.findIndex(r=>r.it.some(i=>/^HACIENDAS?$/.test(norm(i.s))));if(hr<0)return null;
- const cols=rows[hr].it.map(i=>i.x+i.w/2);
- const G=rows.map(r=>{const row=Array(cols.length).fill('');for(const i of r.it){const cx=i.x+i.w/2;let b=0,bd=1e9;cols.forEach((x,k)=>{const d=Math.abs(x-cx);if(d<bd){bd=d;b=k}});row[b]=row[b]?row[b]+' '+i.s:i.s}return row});
+ /* columnas: centros de la fila de HACIENDAS (los textos de una misma columna en renglones distintos se juntan) */
+ const cs=[];for(const i of rows[hr].it){const cx=i.x+i.w/2;const c=cs.find(c=>Math.abs(c.x-cx)<Math.max(c.w,i.w)/2);if(c){c.x=(c.x+cx)/2;c.w=Math.max(c.w,i.w)}else cs.push({x:cx,w:i.w})}
+ const cols=cs.sort((a,b)=>a.x-b.x).map(c=>c.x);
+ const G=rows.map(r=>{const row=Array(cols.length).fill('');const lis=Array(cols.length).fill(-1);for(const i of r.it){const cx=i.x+i.w/2;let b=0,bd=1e9;cols.forEach((x,k)=>{const d=Math.abs(x-cx);if(d<bd){bd=d;b=k}});row[b]=row[b]?row[b]+(lis[b]===i.li?' ':'\n')+i.s:i.s;lis[b]=i.li}return row});
  return parseGrid(G)}
-async function imgDe(file){if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){const pdf=await pdfDoc(file);const pg=await pdf.getPage(1);const vp=pg.getViewport({scale:3});const cv=document.createElement('canvas');cv.width=vp.width;cv.height=vp.height;await pg.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;return cv}
- const bmp=await createImageBitmap(file);const s=Math.min(3,Math.max(1,2600/bmp.width));const cv=document.createElement('canvas');cv.width=bmp.width*s;cv.height=bmp.height*s;const x=cv.getContext('2d');x.filter='grayscale(1) contrast(1.4)';x.drawImage(bmp,0,0,cv.width,cv.height);return cv}
-async function leerFoto(cv,onP){await loadJs(LIB.ocr);const w=await Tesseract.createWorker('spa',1,{logger:m=>{if(m.status==='recognizing text'&&onP)onP(m.progress)}});await w.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});
- const{data}=await w.recognize(cv);await w.terminate();return data.text||''}
+async function gridPdf(pdf){const pg=await pdf.getPage(1);const tc=await pg.getTextContent();
+ const it=tc.items.filter(i=>i.str&&i.str.trim()).map(i=>({s:i.str.trim(),x:i.transform[4],y:i.transform[5],w:i.width,h:Math.abs(i.transform[3])||i.height||0}));
+ const lh=median(it.map(i=>i.h))||8;return gridItems(it,lh*0.4,Math.max(2.2,lh*0.35))}
+function lev(a,b){const m=a.length,n=b.length;if(!m)return n;if(!n)return m;let v=Array.from({length:n+1},(_,j)=>j);for(let i=1;i<=m;i++){let pr=v[0];v[0]=i;for(let j=1;j<=n;j++){const t=v[j];v[j]=Math.min(v[j]+1,v[j-1]+1,pr+(a[i-1]===b[j-1]?0:1));pr=t}}return v[n]}
+/* nombre legible de un producto del catálogo (CROPPLUS → CROP PLUS si se vio así antes) */
+const nombreDe=k=>{const p=scfg.productos[k]||{};return p.nombre||String(p.plan||k).toUpperCase()};
+const median=a=>{const b=a.filter(x=>x>0).sort((x,y)=>x-y);return b.length?b[b.length>>1]:0};
+/* foto o PDF escaneado: blanco y negro (el texto oscuro; los fondos de colores se van) y se borran las rayas de la tabla */
+function limpiarTabla(src){const s=Math.min(3,Math.max(1,3000/src.width));const cv=document.createElement('canvas');cv.width=Math.round(src.width*s);cv.height=Math.round(src.height*s);const x=cv.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(src,0,0,cv.width,cv.height);
+ const W=cv.width,H=cv.height,im=x.getImageData(0,0,W,H),d=im.data,ink=new Uint8Array(W*H),er=new Uint8Array(W*H);
+ for(let i=0,p=0;p<W*H;p++,i+=4)ink[p]=Math.max(d[i],d[i+1],d[i+2])<120?1:0;
+ const lim=Math.round(Math.min(W,H)*0.06);
+ for(let y=0;y<H;y++){let run=0;for(let xx=0;xx<=W;xx++){if(xx<W&&ink[y*W+xx])run++;else{if(run>=lim)for(let k=xx-run;k<xx;k++)er[y*W+k]=1;run=0}}}
+ for(let xx=0;xx<W;xx++){let run=0;for(let y=0;y<=H;y++){if(y<H&&ink[y*W+xx])run++;else{if(run>=lim)for(let k=y-run;k<y;k++)er[k*W+xx]=1;run=0}}}
+ for(let p=0,i=0;p<W*H;p++,i+=4){const v=ink[p]&&!er[p]?0:255;d[i]=d[i+1]=d[i+2]=v;d[i+3]=255}x.putImageData(im,0,0);return cv}
+async function imgDe(file,tabla){const fin=cv=>tabla?limpiarTabla(cv):cv;if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){const pdf=await pdfDoc(file);const pg=await pdf.getPage(1);const vp=pg.getViewport({scale:3});const cv=document.createElement('canvas');cv.width=vp.width;cv.height=vp.height;await pg.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;return fin(cv)}
+ const bmp=await createImageBitmap(file);if(tabla)return limpiarTabla(bmp);const s=Math.min(3,Math.max(1,2600/bmp.width));const cv=document.createElement('canvas');cv.width=bmp.width*s;cv.height=bmp.height*s;const x=cv.getContext('2d');x.filter='grayscale(1) contrast(1.4)';x.drawImage(bmp,0,0,cv.width,cv.height);return cv}
+async function leerFoto(cv,onP,psm){await loadJs(LIB.ocr);const w=await Tesseract.createWorker('spa',1,{logger:m=>{if(m.status==='recognizing text'&&onP)onP(m.progress)}});await w.setParameters({tessedit_pageseg_mode:psm||'6',preserve_interword_spaces:'1'});
+ const{data}=await w.recognize(cv,{},{text:true,blocks:true});await w.terminate();
+ let words=data.words;if(!words||!words.length){words=[];for(const b of data.blocks||[])for(const p of b.paragraphs||[])for(const l of p.lines||[])for(const x of l.words||[])words.push(x)}
+ leerFoto.words=(words||[]).filter(x=>x.text&&x.text.trim()&&(x.confidence==null||x.confidence>20)).map(x=>({s:x.text.replace(/[|\[\]{}—_]/g,'').trim(),x:x.bbox.x0,y:-x.bbox.y0,w:x.bbox.x1-x.bbox.x0,h:x.bbox.y1-x.bbox.y0})).filter(x=>x.s&&/[A-Za-z0-9]/.test(x.s));
+ return data.text||''}
 function parseOcr(text){const lines=text.split(/\n+/).map(l=>l.trim()).filter(Boolean);const hs=[];let doses=[],names=[];
  const known=Object.keys(scfg.productos);
  for(const l of lines){const n=norm(l);
@@ -707,7 +797,7 @@ function parseOcr(text){const lines=text.split(/\n+/).map(l=>l.trim()).filter(Bo
 async function leerRecomendacion(file){busy='Leyendo la recomendación…';render();let r=null,how='';
  try{if(/\.(xlsx|xls|csv)$/i.test(file.name)){r=await gridXlsx(file);how='Excel'}
   else if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){const pdf=await pdfDoc(file);r=await gridPdf(pdf);how='PDF'}
-  if(!r||!r.haciendas.length){busy='Reconociendo el texto de la imagen… (unos segundos)';render();const cv=await imgDe(file);const t=await leerFoto(cv,p=>{busy=`Reconociendo el texto de la imagen… ${Math.round(p*100)}%`;const b=document.querySelector('.busy');if(b)b.lastChild.textContent=busy});r=parseOcr(t);how='foto'}
+  if(!r||!r.haciendas.length){busy='Reconociendo el texto de la imagen… (unos segundos)';render();const cv=await imgDe(file,true);const t=await leerFoto(cv,p=>{busy=`Reconociendo el texto de la imagen… ${Math.round(p*100)}%`;const b=document.querySelector('.busy');if(b)b.lastChild.textContent=busy},'11');const W=leerFoto.words||[];const hh=median(W.map(x=>x.h))||20;const g=gridItems(W,hh*0.6,hh*0.9);const o=parseOcr(t);r=g&&g.haciendas.length&&g.productos.length>=(o.productos||[]).length?g:o;how='foto'}
   busy='';if(!r||!r.haciendas.length){render();return toast('No se reconoció la tabla. Revise la foto o llene a mano.',true)}
   await aplicarLectura(r);toast(`Leído desde ${how}: ${r.haciendas.length} haciendas, ${r.productos.length} productos. Revise los números.`)}
  catch(e){busy='';render();toast('No se pudo leer: '+e.message,true)}}
@@ -715,7 +805,8 @@ async function aplicarLectura(r){let c=cur();if(!c||!editable(c))c=blankCiclo();
  const H=r.haciendas.map(x=>{const d=matchHac(x.nombre);return{id:uid(),nombre:d?d.n:String(x.nombre).toUpperCase(),ciclo:x.ciclo||'',hasTotal:x.hasTotal,hasDron:x.hasDron,hasAvion:x.hasAvion||Math.max(0,x.hasTotal-x.hasDron),fecha:x.fecha||'',frec:x.frec||''}});
  for(const h of scfg.haciendas)if(!H.some(x=>x.nombre===h.n))H.push({id:uid(),nombre:h.n,ciclo:'',hasTotal:0,hasDron:0,hasAvion:0,fecha:'',frec:''});
  const P=r.productos.length?r.productos.map(x=>{let nm=String(x.nombre||'').toUpperCase().trim();const d=prodDef(nm,x.ing);if(!nm&&d.nombre)nm=d.nombre;const ing=String(x.ing||d.ing||'').toUpperCase();
-  return{id:uid(),nombre:nm,ing,u:x.u||d.u||'LTS',dosis:num(x.dosis),avion:x.avion!==false,dron:!!x.dron,cat:d.cat,plan:d.plan,sgtk:d.sgtk}}):c.productos;
+  const no=[...new Set((x.no||[]).map(k=>{const[hn,m]=k.split('|');const hd=matchHac(hn);return (hd?hd.n:String(hn).toUpperCase())+'|'+m}))];
+  const o={id:uid(),nombre:nm,ing,u:x.u||d.u||'LTS',dosis:num(x.dosis),avion:x.avion!==false,dron:!!x.dron,cat:x.cat||d.cat,plan:d.plan,sgtk:d.sgtk};if(x.cat)o.catMan=true;if(no.length)o.no=no;return o}):c.productos;
  const fs=H.map(h=>h.fecha).filter(Boolean).sort();const fecha=fs[0]||c.fecha;const anio=fs[0]?+fs[0].slice(0,4):c.anio;const ciclo=r.ciclo||c.ciclo;
  if(ciclos[c.id]===c){Object.assign(c,{haciendas:H,productos:P,fecha});if((anio!==c.anio||ciclo!==c.ciclo)&&!(await cambiarId(c,anio,ciclo)))return}
  else{const id=anio+'-'+pad(ciclo);const ex=ciclos[id];
@@ -771,7 +862,7 @@ function renameProv(c,i,nv){const old=c.proveedores[i];if(!nv||nv===old)return;c
 const colN=s=>{let n=0;for(const ch of s)n=n*26+ch.charCodeAt(0)-64;return n};
 const colL=n=>{let s='';while(n>0){const m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=(n-m-1)/26}return s};
 const SERIAL=iso=>{const[y,m,d]=iso.split('-').map(Number);return Math.round((Date.UTC(y,m-1,d)-Date.UTC(1899,11,30))/864e5)};
-const SLOTS={fungicida:[8,10],bioestimulante:[12],micro:[14,16],aceite:[18],emulsificante:[20],foliar:[23,25,27,29,31]};
+const SLOTS={fungicida:[8,10],nematicida:[23,25,27,29,31],bioestimulante:[12],micro:[14,16],aceite:[18],emulsificante:[20],foliar:[23,25,27,29,31]};
 async function abrirXlsx(path){await loadJs(LIB.zip);const{buf,rev}=await planDown(path);const zip=await JSZip.loadAsync(buf);
  const wb=await zip.file('xl/workbook.xml').async('string');const rels=await zip.file('xl/_rels/workbook.xml.rels').async('string');
  const rmap={};rels.replace(/<Relationship\b[^>]*>/g,t=>{const id=(t.match(/Id="([^"]+)"/)||[])[1],tg=(t.match(/Target="([^"]+)"/)||[])[1];if(id)rmap[id]=tg;return t});
@@ -805,8 +896,8 @@ const xunesc=t=>t.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"
 async function getSST(X){if(X.SST)return X.SST;const f=X.zip.file('xl/sharedStrings.xml');const t=f?await f.async('string'):'';
  X.SST=(t.match(/<si>[\s\S]*?<\/si>/g)||[]).map(x=>xunesc(x.replace(/<rPh\b[\s\S]*?<\/rPh>/g,'').replace(/<[^>]+>/g,'')));return X.SST}
 const cTxt=(x,SST)=>{if(/\bt="s"/.test(x)){const v=cVal(x);return v==null?'':SST[+v]||''}if(/\bt="inlineStr"/.test(x))return xunesc(((x.match(/<t\b[^>]*>([\s\S]*?)<\/t>/)||[])[1])||'');return cVal(x)||''};
-const TIPO1={fungicida:'Control SGTK',bioestimulante:'Bioestimulante',micro:'Microelementos',foliar:'Microelementos',aceite:'Oil',emulsificante:'Coadyuvante',servicio:'SERVICIO DE FUMIGACIÓN'};
-const TIPO2={fungicida:'Fungicida',bioestimulante:'Biostim',micro:'Microelement',foliar:'Microelement',aceite:'Aceite Agrícola',emulsificante:'Emulsificante',servicio:'Servicio'};
+const TIPO1={fungicida:'Control SGTK',nematicida:'Control Plagas',bioestimulante:'Bioestimulante',micro:'Microelementos',foliar:'Microelementos',aceite:'Oil',emulsificante:'Coadyuvante',servicio:'SERVICIO DE FUMIGACIÓN'};
+const TIPO2={fungicida:'Fungicida',nematicida:'Nematicida',bioestimulante:'Biostim',micro:'Microelement',foliar:'Microelement',aceite:'Aceite Agrícola',emulsificante:'Emulsificante',servicio:'Servicio'};
 const shiftF=(f,dr,dc)=>f.replace(/(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\d(])/g,(m,a,col,b,row)=>(a?a+col:colL(colN(col)+dc))+(b?b+row:(+row+dr)));
 function expandShared(xml,si){const re=new RegExp(`<f\\b[^>]*\\bt="shared"[^>]*\\bref="[^"]*"[^>]*\\bsi="${si}"[^>]*>([^<]*)<\\/f>|<f\\b[^>]*\\bsi="${si}"[^>]*\\bt="shared"[^>]*\\bref="[^"]*"[^>]*>([^<]*)<\\/f>`);
  let mref=null,mtxt='';xml.replace(/<c\b[^>]*?\br="([A-Z]+)(\d+)"[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g,(m,cl,rw)=>{if(!mref&&!/\/>$/.test(m)){const k=m.match(re);if(k){mref={c:colN(cl),r:+rw};mtxt=k[1]||k[2]||''}}return m});
@@ -1095,9 +1186,11 @@ document.addEventListener('change',async e=>{const t=e.target;const c=cur();cons
    c.excel=Object.assign({},c.excel,{lineas:lineas.concat((c.excel.lineas)||[]).slice(0,60)})}
   log(c,'Fecha cambiada: '+hoja+' '+fdl(val));await saveC(c);syncSoon(200);render();
   const err=lineas.some(l=>/^ERROR/.test(l));toast(err?'Fecha guardada, pero hubo problemas en el plan: revise el detalle.':'Fecha actualizada: '+hoja+' '+fdl(val)+' (semana '+isoWeek(val)+')',err);return}
- if(t.closest('tr[data-p]')){const p=c.productos.find(x=>x.id===t.closest('tr').dataset.p);const f=t.dataset.f;p[f]=f==='dosis'?num(val):val;
-  if(f==='nombre'){p.nombre=String(val).toUpperCase().trim();const d=scfg.productos[norm(val)];if(d)Object.assign(p,{ing:p.ing||d.ing,cat:d.cat,plan:d.plan,sgtk:d.sgtk,u:d.u});else if(!p.plan)p.plan=prodDef(p.nombre).plan}
-  if(f==='ing'){p.ing=String(val).toUpperCase().trim();if(!p.nombre){const d=prodDef('',p.ing);if(d.nombre){p.nombre=d.nombre;Object.assign(p,{cat:d.cat,plan:d.plan,sgtk:d.sgtk,u:d.u})}}}
+ if(t.dataset.ap!==undefined){const[pid,hn,m]=t.dataset.ap.split('|');const p=c.productos.find(x=>x.id===pid);if(!p)return;const key=hn+'|'+m;p.no=(p.no||[]).filter(x=>x!==key);if(!t.checked)p.no.push(key);if(!p.no.length)delete p.no;
+  log(c,`${p.nombre} ${t.checked?'se aplica':'no se aplica'} en ${hn} (${m==='avion'?'avión':'dron'})`);await saveC(c);render();return}
+ if(t.closest('tr[data-p]')){const p=c.productos.find(x=>x.id===t.closest('tr').dataset.p);const f=t.dataset.f;p[f]=f==='dosis'?num(val):val;if(f==='cat')p.catMan=true;
+  if(f==='nombre'){p.nombre=String(val).toUpperCase().trim();const d=scfg.productos[norm(val)];if(d)Object.assign(p,{ing:p.ing||d.ing,cat:d.cat,plan:d.plan,sgtk:d.sgtk,u:d.u});else{const nd=prodDef(p.nombre,p.ing);if(!p.plan)p.plan=nd.plan;if(!p.catMan){p.cat=nd.cat;if(nd.cat==='aceite')p.u='GLS'}}if(p.nombre)toast(`${p.nombre}: ${CATS[p.cat]||p.cat}${d?'':' (detectado)'} · si no es así, cambie el tipo`)}
+  if(f==='ing'){p.ing=String(val).toUpperCase().trim();if(!p.nombre){const d=prodDef('',p.ing);if(d.nombre){p.nombre=d.nombre;Object.assign(p,{cat:d.cat,plan:d.plan,sgtk:d.sgtk,u:d.u})}}if(!p.catMan&&!scfg.productos[norm(p.nombre)]){p.cat=clasificar(p.nombre,p.ing);toast(`${p.nombre||'Producto'}: ${CATS[p.cat]} (detectado por el ingrediente)`)}}
   await saveC(c);render();return}
  if(t.closest('tr[data-h]')){const h=c.haciendas.find(x=>x.id===t.closest('tr').dataset.h);const f=t.dataset.f;
   if(f==='nombre'){const d=matchHac(val);h.nombre=d?d.n:String(val).toUpperCase()}else if(f==='fecha')h.fecha=val;else{h[f]=num(val);if(f==='hasTotal'||f==='hasDron')h.hasAvion=Math.max(0,+(num(h.hasTotal)-num(h.hasDron)).toFixed(2))}

@@ -10,7 +10,7 @@
   var HAC = { 'PORVENIR': 'EL PORVENIR', 'M. AUXILIADORA': 'MA AUXILIADORA' };
   // en el plan anterior «SAN JUAN» era San Juan 3: se muestra con su nombre
   var HAC_BASE = { 'SAN JUAN': 'SAN JUAN 3' };
-  var TIPO = { fungicida: 'Control SGTK', bioestimulante: 'Bioestimulante', micro: 'Microelementos', foliar: 'Microelementos', aceite: 'Oil', emulsificante: 'Coadyuvante' };
+  var TIPO = { fungicida: 'Control SGTK', nematicida: 'Control Plagas', bioestimulante: 'Bioestimulante', micro: 'Microelementos', foliar: 'Microelementos', aceite: 'Oil', emulsificante: 'Coadyuvante' };
   // Ciclos que pueden tener «Real»: dentro de ellos solo cuenta lo que ya se fumigó (fila en negro); lo programado (azul) todavía no
   var REAL = { excel: 1, fumigado: 1 };
 
@@ -161,7 +161,7 @@
           var sem = isoWeek(fh);
           rows.push([s, hn, String(c.ciclo), sem, 'SERVICIO DE FUMIGACIÓN', modo === 'avion' ? 'Avión' : 'Drone', 1, has, +(has * num(op[modo])).toFixed(2)]);
           (c.productos || []).forEach(function (p) {
-            if (!p[modo]) return;
+            if (!p[modo] || (p.no || []).indexOf(h.nombre + '|' + modo) >= 0) return;
             var pv = (c.ganador || {})[p.id], pr = num(((c.precios || {})[p.id] || {})[pv]) || precioBase('Real ' + c.anio, c.ciclo, p.plan || p.nombre, num(p.dosis));
             if (!pr && sinPrecio.indexOf(c.ciclo + ' ' + p.nombre) < 0) sinPrecio.push(c.ciclo + ' ' + p.nombre);
             var nom = String(p.plan || p.nombre), partes = nom.split(/\s*[·\/]\s*/);

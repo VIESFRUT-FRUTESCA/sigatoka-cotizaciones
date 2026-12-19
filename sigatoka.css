@@ -285,3 +285,5 @@ input[data-pedir]::placeholder{color:inherit;opacity:1}
 
 .regDia{margin:14px 0 6px;font-size:15px}.regDia small{font-weight:400;opacity:.7;text-transform:none;margin-left:6px}
 .regT td{vertical-align:top}.regT td:first-child{white-space:nowrap}.regDet{margin-top:12px}.regDet summary{cursor:pointer;font-weight:600}
+
+.pfin td,.pfin th{padding:4px 8px}.pfin td{text-align:center}.pfin td.l{text-align:left}.pfin input[type=checkbox]{width:18px;height:18px;margin:0}.pfin th small{display:block;font-weight:400;opacity:.7}
