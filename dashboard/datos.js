@@ -68,7 +68,7 @@
      Se publica solo lo que muestra el dashboard (serie, hacienda, ciclo, semana, tipo, producto, hectáreas, USD):
      nada de contraseñas, llaves, correos, proveedores ni precios por proveedor. */
   var PUB_PATH = '/sigatoka/publico/dashboard.json';
-  var PUB_URL = window.__SGT_PUB_URL || '';
+  var PUB_URL = window.__SGT_PUB_URL || 'publico.json';
   var Q = location.search;
   var PUBLICAR = /[?&]publicar\b/.test(Q);
   var modoPub = null;
