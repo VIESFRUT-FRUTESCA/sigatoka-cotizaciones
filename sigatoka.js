@@ -140,9 +140,15 @@ async function pushCiclos(){for(const c of Object.values(ciclos).filter(x=>x.syn
  const r=await dbxUp('/sigatoka/ciclos/'+c.id+'.json',jsonBlob(o));c.rev=r.rev;c.sync=1;await DB.put('ciclos',c)}}
 let syncT=null;const syncSoon=ms=>{clearTimeout(syncT);syncT=setTimeout(()=>syncNow(false),ms==null?2000:ms)};
 async function syncNow(manual){if(!dbxOn()||DBX.busy||!navigator.onLine){netUI();return}DBX.busy=true;netUI('Sincronizando…');let ch=false;
- try{await pullCfg().catch(()=>{});await syncScfg();await pushCiclos();ch=await pullCiclos();DBX.err='';DBX.last=Date.now();if(manual)toast('Datos al día')}
+ const pend0=Object.values(ciclos).some(c=>c.sync===0);
+ try{await pullCfg().catch(()=>{});await syncScfg();await pushCiclos();ch=await pullCiclos();DBX.err='';DBX.last=Date.now();if(manual)toast('Datos al día');if(ch||pend0||!publicarDash.hecho)publicarDash()}
  catch(e){DBX.err=e.message||'error';if(manual)toast('No se pudo sincronizar: '+String(DBX.err).slice(0,120),true)}
  finally{DBX.busy=false;netUI();if(me&&can('compras')&&!DBX.err)for(const x of Object.values(ciclos))if(x.estado==='aprobado'&&!x.excel&&!autoPlan[x.id]){autoPlan[x.id]=1;planInterno(x)}if(me&&(ch||manual)){if(!curId||!ciclos[curId])pickDefault();render()}}}
+/* reporte público del dashboard (para el portal, sin usuario): se vuelve a publicar cuando cambian los datos.
+   Lo arma el mismo dashboard en un marco oculto y sube solo el resumen que se ve en pantalla. */
+let pubDashT=null;function publicarDash(){clearTimeout(pubDashT);pubDashT=setTimeout(()=>{publicarDash.hecho=1;if(document.getElementById('pubDash'))return;
+ const f=document.createElement('iframe');f.id='pubDash';f.src='dashboard/?publicar=1';f.style.cssText='position:fixed;width:1px;height:1px;left:-9999px;top:0;border:0;visibility:hidden';f.setAttribute('aria-hidden','true');
+ const fin=()=>{window.removeEventListener('message',ok);f.remove()};const ok=e=>{if(e.origin===location.origin&&e.data&&e.data.sgtPublicado)fin()};window.addEventListener('message',ok);setTimeout(fin,90000);document.body.appendChild(f)},8000)}
 function netUI(msg){const pend=Object.values(ciclos).filter(c=>c.sync===0).length;
  const t=msg||(!navigator.onLine?'Sin internet'+(pend?` · ${pend} por subir`:''):!dbxOn()?'Sin conectar':DBX.err?'Error de conexión':pend?`${pend} cambio(s) por subir`:'En línea · al día');
  const st=!navigator.onLine||DBX.err?'off':pend||msg?'wait':'on';

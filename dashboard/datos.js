@@ -63,6 +63,51 @@
   }
 
   var CACHE = { revs: {}, ciclos: {}, ppto: null, scfg: null };
+
+  /* ---------- modo público (sin usuario): lee el resumen que publican los usuarios del sistema ----------
+     Se publica solo lo que muestra el dashboard (serie, hacienda, ciclo, semana, tipo, producto, hectáreas, USD):
+     nada de contraseñas, llaves, correos, proveedores ni precios por proveedor. */
+  var PUB_PATH = '/sigatoka/publico/dashboard.json';
+  var PUB_URL = window.__SGT_PUB_URL || '';
+  var Q = location.search;
+  var PUBLICAR = /[?&]publicar\b/.test(Q);
+  var modoPub = null;
+  function esPublico() {
+    if (modoPub !== null) return Promise.resolve(modoPub);
+    if (/[?&](publico|ver)\b/.test(Q)) { modoPub = true; return Promise.resolve(true); }
+    return idbGet('kv', 'cfg').then(function (cfg) {
+      if (cfg && cfg.dbx && cfg.dbx.refresh) return false;
+      return idbGet('ciclos').then(function (l) { return !(l && l.length); });
+    }).catch(function () { return true; }).then(function (v) { modoPub = v; return v; });
+  }
+  function leerPublico() {
+    if (!PUB_URL) return Promise.reject(new Error('El reporte público todavía no está disponible.'));
+    return fetch(PUB_URL + (PUB_URL.indexOf('?') < 0 ? '?' : '&') + 't=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('No se pudo cargar el reporte.'); return r.json(); });
+  }
+  var pubT = null;
+  function publicar(d) {
+    clearTimeout(pubT);
+    pubT = setTimeout(function () {
+      idbGet('kv', 'cfg').then(function (cfg) {
+        if (!cfg || !cfg.dbx || !cfg.dbx.refresh) return;
+        var limpio = { series: d.series, rows: d.rows, stamp: d.stamp, at: d.at, publicado: new Date().toISOString() };
+        var firma = d.stamp + '|' + d.rows.length;
+        if (localStorage.getItem('sgt_pub_firma') === firma) { if (PUBLICAR) avisarPadre(); return; }
+        return token(cfg).then(function (t) {
+          return fetch('https://content.dropboxapi.com/2/files/upload', { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': JSON.stringify({ path: PUB_PATH, mode: 'overwrite', mute: true }) }, body: JSON.stringify(limpio) });
+        }).then(function (r) { if (r.ok) localStorage.setItem('sgt_pub_firma', firma); avisarPadre(); });
+      }).catch(function (e) { console.warn('publicar', e); avisarPadre(); });
+    }, PUBLICAR ? 0 : 3000);
+  }
+  function avisarPadre() { try { if (PUBLICAR && parent !== window) parent.postMessage({ sgtPublicado: 1 }, location.origin); } catch (e) {} }
+  function modoPublicoUI() {
+    if (document.getElementById('pubCss')) return;
+    var st = document.createElement('style'); st.id = 'pubCss';
+    st.textContent = '#btnApp,#bBajarPlan,#bVolverApp,#pruebaAviso{display:none!important}';
+    document.head.appendChild(st);
+  }
+
   function cargarSistema() {
     return idbGet('kv', 'cfg').then(function (cfg) {
       if (cfg && cfg.dbx) return cfg;
@@ -182,8 +227,18 @@
   var VISTAS0 = window.__SGT_VISTAS0 = [{"agrupar_por":"hacienda","series":["Real 2026","PPTO 2027"],"tipo":"barras","titulo":"Costo de Bioestimulante por Hacienda (Real 2026 vs PPTO 2027)","metrica":"usd","filtros":{"tipo":"Bioestimulante"},"id":"1796957470427"}];
   function vistas() { try { var v = JSON.parse(localStorage.getItem('sgt_dash_vistas') || 'null'); return v || VISTAS0; } catch (e) { return VISTAS0; } }
   var FN = {
-    getData: function () { return cargarSistema().then(function () { ULT = construir(); aviso(); return JSON.stringify(ULT); }); },
-    getStamp: function () { return cargarSistema().then(function () { return construir().stamp; }); },
+    getData: function () {
+      return esPublico().then(function (pub) {
+        if (pub) { modoPublicoUI(); return leerPublico().then(function (d) { ULT = d; return JSON.stringify(d); }); }
+        return cargarSistema().then(function () { ULT = construir(); aviso(); publicar(ULT); return JSON.stringify(ULT); });
+      });
+    },
+    getStamp: function () {
+      return esPublico().then(function (pub) {
+        if (pub) return leerPublico().then(function (d) { return d.stamp; });
+        return cargarSistema().then(function () { return construir().stamp; });
+      });
+    },
     actualizarDesdeDropbox: function () { return Promise.resolve(true); },
     // vistas y diseño guardados del dashboard original: solo se leen
     // diseño y vistas guardadas: propios de este dashboard (ya no dependen del dashboard anterior)
@@ -191,7 +246,7 @@
     getVistas: function () { return Promise.resolve(vistas()); },
     borrarVista: function (id) { var v = vistas().filter(function (x) { return String(x.id) !== String(id); }); localStorage.setItem('sgt_dash_vistas', JSON.stringify(v)); return Promise.resolve(v); },
     // asistente propio: entiende la pregunta y responde con los datos del sistema (gratis, sin enviar datos a terceros)
-    askAI: function (q, hist) { return (ULT ? Promise.resolve() : cargarSistema().then(function () { ULT = construir(); })).then(function () { return window.asistenteSGT(q, ULT, hist); }); },
+    askAI: function (q, hist) { return (ULT ? Promise.resolve() : FN.getData()).then(function () { return window.asistenteSGT(q, ULT, hist); }); },
     getInstaller: function () { return Promise.reject(new Error('No disponible.')); }
   };
   function runner(ok, fail) {
